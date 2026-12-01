@@ -12,6 +12,7 @@ import { startTransition, useActionState, useState } from "react"
 
 import type { Timer, Workspace } from "@/features/focus/schema"
 import type { WorkspaceOwner } from "@/features/focus/store"
+import type { TimerAction } from "@/features/focus/timer-transitions"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
@@ -21,15 +22,14 @@ import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { colorStyles } from "@/features/focus/color-indicator"
 import {
+  changeTimer,
   enableTimerSound,
-  pauseTimer,
-  phaseSeconds,
-  resetTimer,
-  selectPhase,
-  skipTimer,
-  startTimer,
   useWorkspaceMutationOwner,
 } from "@/features/focus/store"
+import {
+  phaseSeconds,
+  remainingTimerSeconds,
+} from "@/features/focus/timer-transitions"
 import { ConfirmAction } from "@/features/timer/components/confirm-action"
 import { TimerNotificationStatus } from "@/features/timer/components/notification-status"
 import { TimerSound } from "@/features/timer/components/timer-sound"
@@ -70,12 +70,8 @@ const styles = stylex.create({
 
 const phases = Object.entries(timerPhaseLabels)
 
-type Interruption =
-  | { kind: "reset" }
-  | { kind: "skip" }
-  | { kind: "phase"; phase: Timer["phase"] }
-
-type TimerRequest = (Interruption | { kind: "start" } | { kind: "pause" }) & {
+interface TimerRequest {
+  action: TimerAction
   expected: Timer
   owner: WorkspaceOwner
   id: string
@@ -118,8 +114,8 @@ export function TimerConfirmation({
 
   let action = "Change phase"
 
-  if (request.kind === "reset") action = "Reset timer"
-  else if (request.kind === "skip") action = "Skip session"
+  if (request.action.kind === "reset") action = "Reset timer"
+  else if (request.action.kind === "skip") action = "Skip session"
 
   return (
     <ConfirmAction
@@ -146,17 +142,10 @@ export function FocusTimer({
 
   const [error, dispatch, busy] = useActionState(
     async (_error: string | null, request: TimerRequest) => {
-      const { expected, owner } = request
+      const { action, expected, owner } = request
 
       try {
-        if (request.kind === "start") await startTimer({ expected }, { owner })
-        else if (request.kind === "pause")
-          await pauseTimer({ expected }, { owner })
-        else if (request.kind === "reset")
-          await resetTimer({ expected }, { owner })
-        else if (request.kind === "skip")
-          await skipTimer({ expected }, { owner })
-        else await selectPhase({ expected, phase: request.phase }, { owner })
+        await changeTimer({ action, expected }, { owner })
 
         return null
       } catch (cause) {
@@ -170,30 +159,30 @@ export function FocusTimer({
 
   const request = useEventCallback((event: MouseEvent<HTMLButtonElement>) => {
     const value = event.currentTarget.value
-    let command: Interruption | { kind: "start" } | { kind: "pause" }
+    let action: TimerAction
 
     if (value === "toggle")
-      command = { kind: timer.deadline_ms === null ? "start" : "pause" }
-    else if (value === "reset" || value === "skip") command = { kind: value }
+      action = { kind: timer.deadline_ms === null ? "start" : "pause" }
+    else if (value === "reset" || value === "skip") action = { kind: value }
     else if (
       value === "focus" ||
       value === "short_break" ||
       value === "long_break"
     ) {
       if (value === timer.phase) return
-      command = { kind: "phase", phase: value }
+      action = { kind: "phase", phase: value }
     } else return
 
     const captured: TimerRequest = Object.freeze({
-      ...command,
+      action: Object.freeze(action),
       expected: Object.freeze({ ...timer }),
       owner,
       id: nanoid(),
     })
 
     if (
-      command.kind !== "start" &&
-      command.kind !== "pause" &&
+      action.kind !== "start" &&
+      action.kind !== "pause" &&
       timer.phase === "focus" &&
       timer.run_id !== null
     ) {
@@ -202,7 +191,7 @@ export function FocusTimer({
       return
     }
 
-    if (command.kind === "start")
+    if (action.kind === "start")
       enableTimerSound(
         { expected: captured.expected },
         { owner: captured.owner },
@@ -213,16 +202,13 @@ export function FocusTimer({
 
   const clock = formatTimerClock(timer, nowMs)
 
-  const remainingSeconds =
-    timer.deadline_ms === null
-      ? timer.remaining_seconds
-      : (timer.deadline_ms - nowMs) / 1000
+  const remainingSeconds = remainingTimerSeconds(timer, nowMs)
 
   const progress = Math.min(
     100,
     Math.max(
       0,
-      (1 - remainingSeconds / phaseSeconds(workspace, timer.phase)) * 100,
+      (1 - remainingSeconds / phaseSeconds(settings, timer.phase)) * 100,
     ),
   )
 
@@ -248,7 +234,6 @@ export function FocusTimer({
                   key={value}
                   value={value}
                   variant={timer.phase === value ? "default" : "ghost"}
-
                   aria-pressed={timer.phase === value}
                   disabled={busy}
                   onClick={request}
@@ -309,7 +294,6 @@ export function FocusTimer({
             </Button>
             <Button
               variant="outline"
-
               value="reset"
               disabled={busy}
               onClick={request}
@@ -318,7 +302,6 @@ export function FocusTimer({
             </Button>
             <Button
               variant="outline"
-
               value="skip"
               disabled={busy}
               onClick={request}

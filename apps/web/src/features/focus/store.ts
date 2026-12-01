@@ -29,6 +29,13 @@ import {
   type Workspace,
   workspaceSchema,
 } from "./schema"
+import {
+  applyTimerTransition,
+  completeElapsedTimer,
+  phaseSeconds,
+  remainingTimerSeconds,
+  type TimerAction,
+} from "./timer-transitions"
 
 export interface WorkspaceOwner {
   readonly identity: string | null
@@ -307,6 +314,12 @@ async function withWorkspaceOwnership(
   })
 }
 
+class StaleTimerError extends Error {
+  constructor() {
+    super("Timer changed in another tab. Review it before retrying.")
+  }
+}
+
 async function mutate(
   change: (workspace: Workspace, nowMs: number) => void,
   ownership: MutationOwnership,
@@ -335,7 +348,7 @@ async function mutate(
       publish({ ...snapshot, workspace: valid, error: null, nowMs })
     })
   } catch (error) {
-    if (ownership.owner === activeOwner)
+    if (ownership.owner === activeOwner && !(error instanceof StaleTimerError))
       publish({
         ...snapshot,
         error:
@@ -564,121 +577,6 @@ export async function importBackup(
   if (ownership.owner === activeOwner) void finishElapsedTimer()
 }
 
-export function phaseSeconds(workspace: Workspace, phase: Timer["phase"]) {
-  const settings = workspace.settings
-
-  if (phase === "focus") return 60 * settings.focus_minutes
-
-  if (phase === "short_break") return 60 * settings.short_minutes
-
-  return 60 * settings.long_minutes
-}
-
-function remaining(timer: Timer, nowMs: number) {
-  return timer.deadline_ms === null
-    ? timer.remaining_seconds
-    : Math.max(0, (timer.deadline_ms - nowMs) / 1000)
-}
-
-function startTimerRun(workspace: Workspace, nowMs: number) {
-  const timer = workspace.timer
-
-  if (timer.deadline_ms !== null) return
-
-  if (timer.remaining_seconds <= 0)
-    throw new Error("Reset the timer before starting")
-  timer.run_id ??= nanoid()
-  timer.started_at_ms ??= nowMs
-  timer.deadline_ms = nowMs + Math.round(timer.remaining_seconds * 1000)
-}
-
-function recordFocus(workspace: Workspace, nowMs: number, completed: boolean) {
-  const timer = workspace.timer
-
-  if (timer.phase !== "focus" || !timer.run_id || timer.started_at_ms === null)
-    return
-
-  if (workspace.sessions.some((session) => session.id === timer.run_id)) return
-
-  const seconds = Math.floor(
-    (phaseSeconds(workspace, "focus") * 1000 -
-      Math.round(remaining(timer, nowMs) * 1000)) /
-      1000,
-  )
-
-  if (seconds <= 0) return
-
-  const task = workspace.tasks.find(
-    (item) => item.id === timer.selected_task_id,
-  )
-
-  const project = workspace.projects.find(
-    (item) => item.id === task?.project_id,
-  )
-
-  workspace.sessions.push({
-    id: timer.run_id,
-    task_id: task?.id ?? null,
-    task_title: task?.title ?? "Focus",
-    project_id: project?.id ?? null,
-    project_name: project?.name ?? "",
-    started_at_ms: timer.started_at_ms,
-    duration_seconds: seconds,
-    completed,
-  })
-
-  if (completed && task) {
-    if (task.actual === 4_294_967_295)
-      throw new Error("Task count has reached its limit")
-    task.actual += 1
-
-    if (workspace.settings.auto_check_tasks && task.actual >= task.estimate)
-      task.completed = true
-
-    if (task.completed && workspace.settings.check_to_bottom) {
-      workspace.tasks = [
-        ...workspace.tasks.filter((item) => item.id !== task.id),
-        task,
-      ]
-    }
-  }
-}
-
-function advance(
-  workspace: Workspace,
-  nowMs: number,
-  completed: boolean,
-  autoStart: boolean,
-) {
-  const timer = workspace.timer
-  const previous = timer.phase
-
-  if (previous === "focus") {
-    recordFocus(workspace, nowMs, completed)
-
-    if (completed) {
-      if (timer.completed_focus_count === 4_294_967_295)
-        throw new Error("Focus count has reached its limit")
-      timer.completed_focus_count += 1
-    }
-
-    timer.phase =
-      completed &&
-      timer.completed_focus_count % workspace.settings.long_break_interval === 0
-        ? "long_break"
-        : "short_break"
-  } else {
-    timer.phase = "focus"
-  }
-
-  timer.remaining_seconds = phaseSeconds(workspace, timer.phase)
-  timer.deadline_ms = null
-  timer.run_id = null
-  timer.started_at_ms = null
-
-  if (autoStart) startTimerRun(workspace, nowMs)
-}
-
 let reminding = false
 
 async function remindFocus() {
@@ -707,7 +605,7 @@ async function remindFocus() {
 
       if (
         timer.deadline_ms <= nowMs ||
-        phaseSeconds(workspace, "focus") - remaining(timer, nowMs) <
+        phaseSeconds(settings, "focus") - remainingTimerSeconds(timer, nowMs) <
           settings.reminder_minutes * 60
       )
         return false
@@ -750,21 +648,6 @@ async function remindFocus() {
   } finally {
     reminding = false
   }
-}
-
-function completeIfElapsed(workspace: Workspace, nowMs: number) {
-  const timer = workspace.timer
-
-  if (timer.deadline_ms === null || timer.deadline_ms > nowMs) return null
-  const phase = timer.phase
-  const settings = structuredClone(workspace.settings)
-
-  const auto =
-    phase === "focus" ? settings.auto_start_breaks : settings.auto_start_focus
-
-  advance(workspace, nowMs, true, auto)
-
-  return { phase, settings }
 }
 
 function deliverCompletion(
@@ -813,12 +696,16 @@ async function finishElapsedTimer() {
   const owner = activeOwner
 
   completing = true
-  let completion: ReturnType<typeof completeIfElapsed> = null
+  let completion: ReturnType<typeof completeElapsedTimer> = null
 
   try {
     await mutate(
       (workspace, nowMs) => {
-        completion = completeIfElapsed(workspace, nowMs)
+        completion = completeElapsedTimer({
+          workspace,
+          nowMs,
+          createRunId: nanoid,
+        })
       },
       { owner },
     )
@@ -832,22 +719,24 @@ async function finishElapsedTimer() {
   }
 }
 
-async function changeTimer(
-  change: (workspace: Workspace, nowMs: number) => void,
-  expectedTimer: Timer,
+export async function changeTimer(
+  input: { action: TimerAction; expected: Timer },
   ownership: MutationOwnership,
 ) {
   const { owner } = ownership
-  const expected = JSON.stringify(expectedTimer)
-  let completion: ReturnType<typeof completeIfElapsed> = null
+  const expected = JSON.stringify(timerSchema.parse(input.expected))
+  let completion: ReturnType<typeof completeElapsedTimer> = null
+
   await mutate((workspace, nowMs) => {
     if (JSON.stringify(workspace.timer) !== expected)
-      throw new Error(
-        "Timer changed in another tab. Review it before retrying.",
-      )
-    completion = completeIfElapsed(workspace, nowMs)
+      throw new StaleTimerError()
 
-    if (!completion) change(workspace, nowMs)
+    const transition = { workspace, nowMs, createRunId: nanoid }
+
+    // A timer at its deadline completes before a manual action.
+    completion = completeElapsedTimer(transition)
+
+    if (!completion) applyTimerTransition(input.action, transition)
   }, ownership)
 
   if (completion && owner === activeOwner) deliverCompletion(completion, owner)
@@ -879,88 +768,6 @@ export function enableTimerSound(
   return true
 }
 
-export async function startTimer(
-  input: { expected: Timer },
-  ownership: MutationOwnership,
-) {
-  const expected = timerSchema.parse(input.expected)
-
-  await changeTimer(
-    (workspace, nowMs) => startTimerRun(workspace, nowMs),
-    expected,
-    ownership,
-  )
-}
-
-export async function pauseTimer(
-  input: { expected: Timer },
-  ownership: MutationOwnership,
-) {
-  const expected = timerSchema.parse(input.expected)
-  await changeTimer(
-    (workspace, nowMs) => {
-      const timer = workspace.timer
-
-      if (timer.deadline_ms === null) return
-      timer.remaining_seconds = remaining(timer, nowMs)
-      timer.deadline_ms = null
-    },
-    expected,
-    ownership,
-  )
-}
-
-export async function skipTimer(
-  input: { expected: Timer },
-  ownership: MutationOwnership,
-) {
-  const expected = timerSchema.parse(input.expected)
-  await changeTimer(
-    (workspace, nowMs) => advance(workspace, nowMs, false, false),
-    expected,
-    ownership,
-  )
-}
-
-export async function resetTimer(
-  input: { expected: Timer },
-  ownership: MutationOwnership,
-) {
-  const expected = timerSchema.parse(input.expected)
-  await changeTimer(
-    (workspace, nowMs) => {
-      recordFocus(workspace, nowMs, false)
-      const timer = workspace.timer
-      timer.remaining_seconds = phaseSeconds(workspace, timer.phase)
-      timer.deadline_ms = null
-      timer.run_id = null
-      timer.started_at_ms = null
-    },
-    expected,
-    ownership,
-  )
-}
-
-export async function selectPhase(
-  input: { phase: Timer["phase"]; expected: Timer },
-  ownership: MutationOwnership,
-) {
-  const expected = timerSchema.parse(input.expected)
-  const { phase } = input
-  await changeTimer(
-    (workspace, nowMs) => {
-      recordFocus(workspace, nowMs, false)
-      workspace.timer.phase = phase
-      workspace.timer.remaining_seconds = phaseSeconds(workspace, phase)
-      workspace.timer.deadline_ms = null
-      workspace.timer.run_id = null
-      workspace.timer.started_at_ms = null
-    },
-    expected,
-    ownership,
-  )
-}
-
 export async function updateSettings(
   input: {
     settings: Settings
@@ -987,7 +794,7 @@ export async function updateSettings(
 
     if (workspace.timer.run_id === null)
       workspace.timer.remaining_seconds = phaseSeconds(
-        workspace,
+        settings,
         workspace.timer.phase,
       )
   }, ownership)
