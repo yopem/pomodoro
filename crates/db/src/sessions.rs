@@ -5,6 +5,8 @@ use sea_orm::{
 
 use crate::DbError;
 
+const DATABASE_NOW_MS: &str = "CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)";
+
 mod session {
     use sea_orm::entity::prelude::*;
     use std::fmt;
@@ -154,6 +156,41 @@ impl LockedSession {
         self.transaction.commit().await?;
         Ok(())
     }
+}
+
+#[tracing::instrument(skip_all, fields(operation = "session.find_logout_account"))]
+pub async fn find_logout_account(
+    db: &DatabaseConnection,
+    id_hash: &str,
+) -> Result<Option<String>, DbError> {
+    if !valid_hash(id_hash) {
+        return Err(DbError::InvalidData);
+    }
+    Ok(session::Entity::find_by_id(id_hash.to_owned())
+        .select_only()
+        .column(session::Column::UserId)
+        .filter(Expr::col(session::Column::ExpiresAtMs).gt(Expr::cust(DATABASE_NOW_MS)))
+        .into_tuple::<String>()
+        .one(db)
+        .await?)
+}
+
+#[tracing::instrument(skip_all, fields(operation = "session.delete_for_logout"))]
+pub async fn delete_for_logout(
+    db: &DatabaseConnection,
+    id_hash: &str,
+    user_id: &str,
+) -> Result<bool, DbError> {
+    if !valid_hash(id_hash) {
+        return Err(DbError::InvalidData);
+    }
+    Ok(session::Entity::delete_by_id(id_hash.to_owned())
+        .filter(session::Column::UserId.eq(user_id))
+        .filter(Expr::col(session::Column::ExpiresAtMs).gt(Expr::cust(DATABASE_NOW_MS)))
+        .exec(db)
+        .await?
+        .rows_affected
+        == 1)
 }
 
 #[tracing::instrument(skip_all, fields(operation = "session.delete"))]

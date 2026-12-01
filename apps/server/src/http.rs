@@ -288,9 +288,8 @@ async fn authorized_request(
             .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         return response;
     }
-    if matches!(path, "/api/workspace" | "/api/workspace/import")
-        || (path == "/auth/logout" && *request.method() == Method::POST)
-    {
+    let local_logout = path == "/auth/logout" && *request.method() == Method::POST;
+    if matches!(path, "/api/workspace" | "/api/workspace/import") || local_logout {
         let Some(auth) = &state.auth else {
             return failure(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -299,7 +298,8 @@ async fn authorized_request(
             );
         };
         let expected = single_header(request.headers(), "x-pomodoro-user")
-            .filter(|value| pomodoro_focus::is_valid_id(value));
+            .filter(|value| pomodoro_focus::is_valid_id(value))
+            .map(str::to_owned);
         let Some(expected) = expected else {
             return failure(
                 StatusCode::BAD_REQUEST,
@@ -307,21 +307,40 @@ async fn authorized_request(
                 id,
             );
         };
-        let user = match auth.authenticate(request.headers()).await {
-            Ok(Some(user)) => user,
+        let account_id = if local_logout {
+            auth.authorize_logout(request.headers())
+                .await
+                .map(|session| {
+                    session.map(|session| {
+                        let account_id = session.user_id.clone();
+                        request.extensions_mut().insert(session);
+                        account_id
+                    })
+                })
+        } else {
+            auth.authenticate(request.headers()).await.map(|user| {
+                user.map(|user| {
+                    let account_id = user.id.clone();
+                    request.extensions_mut().insert(user);
+                    account_id
+                })
+            })
+        };
+        let account_id = match account_id {
+            Ok(Some(account_id)) => account_id,
             Ok(None) => {
                 return failure(StatusCode::UNAUTHORIZED, "Sign in to use account data", id);
             }
             Err(error) => return failure(error.status(), error.public_message(), id),
         };
-        if user.id != expected {
+        if account_id != expected {
             return failure(
                 StatusCode::CONFLICT,
                 "The signed-in account changed. Reload before retrying.",
                 id,
             );
         }
-        if unsafe_method && limited(state, RateKey::User(user.id.clone()), 120) {
+        if unsafe_method && limited(state, RateKey::User(account_id), 120) {
             let mut response = failure(
                 StatusCode::TOO_MANY_REQUESTS,
                 "Too many account changes. Retry later.",
@@ -332,7 +351,6 @@ async fn authorized_request(
                 .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
             return response;
         }
-        request.extensions_mut().insert(user);
     }
     next.run(request).await
 }

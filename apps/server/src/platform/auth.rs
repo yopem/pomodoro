@@ -43,6 +43,7 @@ const MAX_RESPONSE: usize = 64 * 1024;
 pub enum AuthError {
     BadRequest,
     Forbidden,
+    NotSignedIn,
     InvalidGrant,
     Unavailable,
 }
@@ -52,6 +53,7 @@ impl AuthError {
         match self {
             Self::BadRequest | Self::InvalidGrant => StatusCode::BAD_REQUEST,
             Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::NotSignedIn => StatusCode::UNAUTHORIZED,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -60,6 +62,7 @@ impl AuthError {
         match self {
             Self::BadRequest => "The sign-in request is invalid",
             Self::Forbidden => "A same-origin request is required",
+            Self::NotSignedIn => "Sign in to use account data",
             Self::InvalidGrant => "Sign-in could not be completed. Try again.",
             Self::Unavailable => "Account sign-in is unavailable. Retry later.",
         }
@@ -80,6 +83,12 @@ pub struct AuthService {
     vault: Vault,
     verifier: TokenVerifier,
     client: Client,
+}
+
+#[derive(Clone)]
+pub(crate) struct LogoutSession {
+    hash: String,
+    pub(crate) user_id: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -227,6 +236,20 @@ impl AuthService {
                 Ok(None)
             }
         }
+    }
+
+    #[tracing::instrument(skip_all, fields(operation = "auth.exchange"))]
+    pub(crate) async fn authorize_logout(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Option<LogoutSession>, AuthError> {
+        let Some(hash) = session_hash(headers)? else {
+            return Ok(None);
+        };
+        let user_id = sessions::find_logout_account(&self.db, &hash)
+            .await
+            .map_err(|_| AuthError::Unavailable)?;
+        Ok(user_id.map(|user_id| LogoutSession { hash, user_id }))
     }
 
     #[tracing::instrument(skip_all, fields(operation = "auth.exchange"))]
@@ -445,6 +468,12 @@ fn valid_capability(value: &str) -> bool {
 fn challenge_purpose(hash: &str) -> String {
     format!("challenge:{hash}")
 }
+fn session_hash(headers: &HeaderMap) -> Result<Option<String>, AuthError> {
+    Ok(cookie(headers, SESSION_COOKIE)?
+        .filter(|value| valid_capability(value))
+        .map(digest_token))
+}
+
 fn session_purpose(hash: &str, id: &str) -> String {
     format!("session:{hash}:{id}")
 }
@@ -668,9 +697,10 @@ pub async fn callback(
 
 #[utoipa::path(post, path = "/auth/logout", params(("X-Pomodoro-User" = String, Header)), security(("account_cookie" = [])), responses((status = 204), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
 #[tracing::instrument(skip_all, fields(operation = "auth.logout"))]
-pub async fn logout(
+pub(crate) async fn logout(
     State(service): State<Arc<AuthService>>,
     Extension(id): Extension<Nanoid>,
+    Extension(session): Extension<LogoutSession>,
     headers: HeaderMap,
 ) -> Response {
     let origin = service.config.public_origin.origin().ascii_serialization();
@@ -681,16 +711,10 @@ pub async fn logout(
     {
         return failure(AuthError::Forbidden, id);
     }
-    let value = match cookie(&headers, SESSION_COOKIE) {
-        Ok(Some(value)) if valid_capability(value) => value,
-        Ok(_) => return failure(AuthError::BadRequest, id),
-        Err(error) => return failure(error, id),
-    };
-    if sessions::delete(&service.db, &digest_token(value))
-        .await
-        .is_err()
-    {
-        return failure(AuthError::Unavailable, id);
+    match sessions::delete_for_logout(&service.db, &session.hash, &session.user_id).await {
+        Ok(true) => {}
+        Ok(false) => return failure(AuthError::NotSignedIn, id),
+        Err(_) => return failure(AuthError::Unavailable, id),
     }
     let mut response = StatusCode::NO_CONTENT.into_response();
     response
