@@ -38,6 +38,7 @@ import {
   importedGuestHash,
   readStoredSyncState,
   rememberGuestImport,
+  type StoredSyncState,
   type SyncStamp,
 } from "@/features/account/sync-storage"
 import {
@@ -99,6 +100,116 @@ function sameRequest(
       left.kind === right.kind &&
       left.phase === right.phase)
   )
+}
+
+type ReconcileBaseline =
+  | { kind: "journal"; record: AccountJournal }
+  | { kind: "local"; workspace: Workspace; hash: string }
+
+type ReconcileDecision =
+  | { kind: "conflict"; message?: string; revision?: number | null }
+  | { kind: "confirm-save"; record: AccountJournal }
+  | { kind: "confirm-resolution"; record: AccountJournal }
+  | {
+      kind: "align-with-server"
+      replaceLocal: Workspace | null
+      expectedStamp: SyncStamp | null
+    }
+  | { kind: "queue-save" }
+
+function chooseReconcileDecision(input: {
+  baseline: ReconcileBaseline
+  stored: StoredSyncState
+  remoteRevision: number
+  remoteHash: string
+}): ReconcileDecision {
+  const { baseline, stored, remoteRevision, remoteHash } = input
+
+  if (baseline.kind === "journal") {
+    const { record } = baseline
+
+    if (!stored.cacheExists)
+      return {
+        kind: "conflict",
+        message:
+          "Local account data is missing. Use the account version or restore a backup before recovery",
+      }
+
+    const { original, resolution } = record
+
+    if (resolution) {
+      if (
+        !resolution.ambiguousPredecessor &&
+        remoteRevision > resolution.expectedRevision &&
+        remoteHash === resolution.sentHash
+      )
+        return { kind: "confirm-resolution", record }
+
+      return {
+        kind: "conflict",
+        message:
+          "A previous recovery request needs review. Choose the version to retain",
+      }
+    }
+
+    if (original.kind === "import")
+      return {
+        kind: "conflict",
+        message:
+          "A saved guest import needs review. Retry its original snapshot or resolve the versions",
+      }
+
+    if (
+      remoteRevision > original.expectedRevision &&
+      remoteHash === original.sentHash
+    )
+      return { kind: "confirm-save", record }
+
+    return {
+      kind: "conflict",
+      message:
+        "A previous save has an uncertain result. Review both versions before continuing",
+    }
+  }
+
+  const { stamp, invalid, cacheExists } = stored
+
+  if (
+    stamp &&
+    (stamp.revision > remoteRevision ||
+      (stamp.revision === remoteRevision && stamp.hash !== remoteHash))
+  )
+    return {
+      kind: "conflict",
+      revision: stamp.revision,
+      message: "The stored sync baseline and account revision disagree",
+    }
+
+  if (baseline.hash === remoteHash)
+    return {
+      kind: "align-with-server",
+      replaceLocal: cacheExists ? null : baseline.workspace,
+      expectedStamp: stamp,
+    }
+
+  if (!invalid) {
+    const unchanged = stamp?.hash === baseline.hash
+
+    const fresh =
+      !cacheExists && sameWorkspace(baseline.workspace, createEmptyWorkspace())
+
+    if (unchanged || fresh)
+      return {
+        kind: "align-with-server",
+        replaceLocal: baseline.workspace,
+        expectedStamp: null,
+      }
+
+    if (stamp?.revision === remoteRevision && stamp.hash === remoteHash)
+      return { kind: "queue-save" }
+  }
+
+  return { kind: "conflict", revision: stamp?.revision ?? null }
 }
 
 function createAccountController(client: QueryClient) {
@@ -446,6 +557,7 @@ function createAccountController(client: QueryClient) {
       )
 
     await retire(record, version, owner)
+    assertCurrent(version, record.accountId, owner)
     settled(response)
 
     if (record.original.kind === "import")
@@ -505,64 +617,72 @@ function createAccountController(client: QueryClient) {
     await updateGuest(record.accountId, version, owner)
   }
 
-  async function recoverJournal(
-    record: AccountJournal,
-    response: AccountWorkspace,
-    remoteHash: string,
-    version: number,
-    owner: WorkspaceOwner,
+  async function executeReconcile(
+    decision: ReconcileDecision,
+    context: {
+      response: AccountWorkspace
+      remoteHash: string
+      version: number
+      owner: WorkspaceOwner
+    },
   ) {
-    if (!readStoredSyncState(record.accountId).cacheExists) {
-      conflict(
-        response,
-        "Local account data is missing. Use the account version or restore a backup before recovery",
-      )
+    const { response, remoteHash, version, owner } = context
+    const userId = response.user_id
+    assertCurrent(version, userId, owner)
 
-      return
-    }
+    switch (decision.kind) {
+      case "conflict":
+        if (decision.revision !== undefined) {
+          remote = response
+          publish({ revision: decision.revision })
+        }
 
-    const choice = record.resolution
+        conflict(response, decision.message)
 
-    if (choice) {
-      if (
-        !choice.ambiguousPredecessor &&
-        response.revision > choice.expectedRevision &&
-        remoteHash === choice.sentHash
-      ) {
-        await finishResolution(record, response, version, owner)
-      } else {
-        conflict(
+        return
+      case "confirm-resolution":
+        await finishResolution(decision.record, response, version, owner)
+
+        return
+      case "confirm-save":
+        await acknowledge(userId, version, owner, response, remoteHash)
+        await retire(decision.record, version, owner)
+        assertCurrent(version, userId, owner)
+        settled(response)
+
+        return
+      case "align-with-server":
+        remote = response
+
+        if (decision.replaceLocal)
+          await replaceActiveWorkspace(
+            { expected: decision.replaceLocal, workspace: response.workspace },
+            { owner },
+          )
+
+        await acknowledge(
+          userId,
+          version,
+          owner,
           response,
-          "A previous recovery request needs review. Choose the version to retain",
+          remoteHash,
+          decision.expectedStamp
+            ? { expected: decision.expectedStamp }
+            : undefined,
         )
-      }
+        assertCurrent(version, userId, owner)
+        settled(response)
 
-      return
-    }
-
-    const original = record.original
-
-    if (original.kind === "import") {
-      conflict(
-        response,
-        "A saved guest import needs review. Retry its original snapshot or resolve the versions",
-      )
-
-      return
-    }
-
-    if (
-      response.revision > original.expectedRevision &&
-      remoteHash === original.sentHash
-    ) {
-      await acknowledge(record.accountId, version, owner, response, remoteHash)
-      await retire(record, version, owner)
-      settled(response)
-    } else {
-      conflict(
-        response,
-        "A previous save has an uncertain result. Review both versions before continuing",
-      )
+        return
+      case "queue-save":
+        remote = response
+        publish({
+          revision: response.revision,
+          dirty: true,
+          status: "syncing",
+          error: null,
+          remoteRevision: null,
+        })
     }
   }
 
@@ -574,93 +694,30 @@ function createAccountController(client: QueryClient) {
     const response = await load(userId)
     assertCurrent(version, userId, owner)
     const remoteHash = await hashWorkspace(response.workspace)
-
-    if (journal) {
-      await recoverJournal(journal, response, remoteHash, version, owner)
-
-      return
-    }
+    assertCurrent(version, userId, owner)
 
     while (current(version, userId, owner)) {
-      const local = authoritative(version, userId, owner)
-      const stored = readStoredSyncState(userId)
-      const localHash = await hashWorkspace(local)
-      const latest = authoritative(version, userId, owner)
+      let baseline: ReconcileBaseline
 
-      if (!sameWorkspace(local, latest)) continue
-      remote = response
+      if (journal) {
+        baseline = { kind: "journal", record: journal }
+      } else {
+        const workspace = authoritative(version, userId, owner)
+        const hash = await hashWorkspace(workspace)
+        const latest = authoritative(version, userId, owner)
 
-      if (
-        stored.stamp &&
-        (stored.stamp.revision > response.revision ||
-          (stored.stamp.revision === response.revision &&
-            stored.stamp.hash !== remoteHash))
-      ) {
-        publish({ revision: stored.stamp.revision })
-        conflict(
-          response,
-          "The stored sync baseline and account revision disagree",
-        )
-
-        return
+        if (!sameWorkspace(workspace, latest)) continue
+        baseline = { kind: "local", workspace, hash }
       }
 
-      if (localHash === remoteHash) {
-        if (!stored.cacheExists)
-          await replaceActiveWorkspace(
-            { expected: local, workspace: response.workspace },
-            { owner },
-          )
+      const decision = chooseReconcileDecision({
+        baseline,
+        stored: readStoredSyncState(userId),
+        remoteRevision: response.revision,
+        remoteHash,
+      })
 
-        await acknowledge(
-          userId,
-          version,
-          owner,
-          response,
-          remoteHash,
-          stored.stamp ? { expected: stored.stamp } : undefined,
-        )
-        settled(response)
-
-        return
-      }
-
-      const unchanged = !stored.invalid && stored.stamp?.hash === localHash
-
-      const fresh =
-        !stored.invalid &&
-        !stored.cacheExists &&
-        sameWorkspace(local, createEmptyWorkspace())
-
-      if (unchanged || fresh) {
-        await replaceActiveWorkspace(
-          { expected: local, workspace: response.workspace },
-          { owner },
-        )
-        await acknowledge(userId, version, owner, response, remoteHash)
-        settled(response)
-
-        return
-      }
-
-      if (
-        !stored.invalid &&
-        stored.stamp?.revision === response.revision &&
-        stored.stamp.hash === remoteHash
-      ) {
-        publish({
-          revision: response.revision,
-          dirty: true,
-          status: "syncing",
-          error: null,
-          remoteRevision: null,
-        })
-
-        return
-      }
-
-      publish({ revision: stored.stamp?.revision ?? null })
-      conflict(response)
+      await executeReconcile(decision, { response, remoteHash, version, owner })
 
       return
     }
@@ -781,6 +838,7 @@ function createAccountController(client: QueryClient) {
         isCurrent: storageGuard(version, user.id, owner),
       })
 
+      assertCurrent(version, user.id, owner)
       retain(record)
       let dispatched = false
 
