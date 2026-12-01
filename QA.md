@@ -268,16 +268,17 @@ authorization, PWA, or deployment behavior changes.
 
 ### Shared setup
 
-Use the isolated PostgreSQL database, server toolchain and local origin in the
-root `QA.md` setup. Apply the new refresh lease migration to the disposable
-database before starting the new backend. Stop old backend replicas before
-enabling refresh on the new version; old code does not honor the lease. Sign in
-through the approved issuer as accounts A and B. Obtain their app user IDs from
-`GET /api/session`; use their isolated cookie jars. Use
-`X-Pomodoro-User: <A ID>` and `Origin: <QA origin>` on A's logout. Use a second
-backend process only in the approved concurrency environment. Issuer delay,
-token rotation, and failure controls require an approved issuer fixture or
-controlled QA egress; no local issuer override is shipped. Mark those cases
+Use the isolated PostgreSQL database and pinned server toolchain in the root
+`QA.md` setup. Use the registered QA origin (`http://127.0.0.1:13001` by
+default; API listener `127.0.0.1:18001`). From the repository root, run
+`bun run db:migrate` on the disposable database before starting the new backend.
+Stop old backend replicas before enabling refresh on the new version; old code
+does not honor the lease. Sign in through the approved issuer as accounts A and
+B. Obtain their app user IDs from `GET /api/session`; use their isolated cookie
+jars. Use `X-Pomodoro-User: <A ID>` and `Origin: <QA origin>` on A's logout. Use
+a second backend process only in the approved concurrency environment. Issuer
+delay, token rotation, and failure controls require an approved issuer fixture
+or controlled QA egress; no local issuer override is shipped. Mark those cases
 blocked until the fixture or controls exist. Save sanitized status summaries and
 timestamped DB/issuer traces to ignored `docs/qa-auth-evidence/`; omit cookies,
 token bodies, hashes, personal data and live headers. Delete isolated
@@ -295,7 +296,8 @@ disposable database after all cases.
       `Origin` (expect `403`); with correct origin but missing, duplicate or
       malformed `X-Pomodoro-User` (expect `400`); and with B's ID (expect
       `409`). Each must leave both rows and cookies intact. With correct headers
-      but missing or expired app session expect `401`. Save status and row-count
+      but missing or expired app session expect `401`; with a duplicate
+      `pomodoro_session` cookie expect `400`. Save status and row-count
       evidence. Confirm workspace requests still require verified issuer
       identity.
 - [ ] **AUTH-F4-01 · P1 — Routine verification and pool use.** Use concurrent
@@ -328,16 +330,31 @@ disposable database after all cases.
       after issuer-side token rotation can require sign-in again.
 - [ ] **AUTH-F4-05 · P1 — Migration compatibility.** On isolated PostgreSQL with
       the previous migration and an existing app session, apply the new
-      migration using the existing migration command. Verify existing rows start
-      without a lease and authenticate after startup. Stop the new backend and
-      use the existing migration rollback command for the new migration only;
-      verify original session data remains. Save migration versions and
-      sanitized row counts.
+      migration with `bun run db:migrate` from the repository root. Verify
+      existing rows start without a lease and authenticate after startup. Stop
+      the new backend and run
+      `cargo run --locked -p pomodoro-migration -- down -n 1` from the
+      repository root; verify original session data remains. Save migration
+      versions and sanitized row counts.
+
+- [ ] **AUTH-F4-06 · P0 — Temporary verification failure after rotation.** Start
+      with A's expired access token and a cached matching verification key.
+      Return a refresh response signed under a new key, and fail the key fetch.
+      Expect `503`, a live session row, and no user response. Restore key access
+      and allow the verifier retry interval to pass. Expect `200` with A's ID,
+      and no second refresh exchange. Save status, row counts and issuer call
+      totals.
+- [ ] **AUTH-F4-07 · P0 — Logout during routine verification.** With A's live
+      app session and unexpired access token, delay a cold-cache JWKS lookup for
+      `GET /api/session`. Complete A's local logout before releasing the JWKS
+      response. Expect `204` from logout, `200` with `user: null` from the
+      pending lookup, and no A session row. Save status, issuer call totals and
+      scoped DB counts.
 
 Coverage: local authorization and request guards → AUTH-F2-01/02; verification
-and refresh pool use, ownership, revocation and retry → AUTH-F4-01 through 04;
-database rollout → AUTH-F4-05. UI, PWA, analytics and unrelated APIs are out of
-scope.
+and refresh pool use, ownership, revocation and retry → AUTH-F4-01 through 04
+and AUTH-F4-06/07; database rollout → AUTH-F4-05. UI, PWA, analytics and
+unrelated APIs are out of scope.
 
 ## Account reconcile decisions
 

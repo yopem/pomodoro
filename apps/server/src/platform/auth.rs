@@ -38,6 +38,7 @@ const CHALLENGE_COOKIE: &str = "pomodoro_auth";
 const CHALLENGE_MS: i64 = 600_000;
 const SESSION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MAX_RESPONSE: usize = 64 * 1024;
+const REFRESH_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
 pub enum AuthError {
@@ -142,103 +143,160 @@ impl AuthService {
 
     #[tracing::instrument(skip_all, fields(operation = "auth.authenticate"))]
     pub async fn authenticate(&self, headers: &HeaderMap) -> Result<Option<User>, AuthError> {
-        let Some(value) = cookie(headers, SESSION_COOKIE)? else {
+        let Some(hash) = session_hash(headers)? else {
             return Ok(None);
         };
-        if !valid_capability(value) {
-            return Ok(None);
+        while let Some(session) = self.find_session(&hash).await? {
+            let now = now_ms()?;
+            if session.expires_at_ms > now
+                && session
+                    .refresh_until_ms
+                    .is_some_and(|until_ms| until_ms > now)
+            {
+                tokio::time::sleep(REFRESH_POLL_INTERVAL).await;
+                continue;
+            }
+            let purpose = session_purpose(&hash, &session.user_id);
+            if session.expires_at_ms > now
+                && let Ok(tokens) = self.vault.open::<Tokens>(&session.sealed_tokens, &purpose)
+            {
+                let verification = match self.verifier.verify(&tokens.access_token).await {
+                    Ok(verified) => self.session_user(&session, &verified.id).await,
+                    Err(VerificationError::Unavailable) => Err(AuthError::Unavailable),
+                    Err(VerificationError::Invalid) => Ok(None),
+                    Err(VerificationError::Expired) => {
+                        let user = self
+                            .refresh_session(
+                                &session,
+                                tokens,
+                                &purpose,
+                                headers.get("x-request-id"),
+                            )
+                            .await?;
+                        if user.is_some() {
+                            return Ok(user);
+                        }
+                        continue;
+                    }
+                };
+                if !matches!(verification, Ok(None)) {
+                    // Logout or refresh can change the row during verification.
+                    if self.find_session(&hash).await?.as_ref() != Some(&session) {
+                        continue;
+                    }
+                    if session.expires_at_ms > now_ms()? {
+                        return verification;
+                    }
+                }
+            }
+            if sessions::delete_current(&self.db, &session)
+                .await
+                .map_err(|_| AuthError::Unavailable)?
+            {
+                return Ok(None);
+            }
         }
-        let hash = digest_token(value);
-        let Some(mut lease) = sessions::lock(&self.db, &hash)
+        Ok(None)
+    }
+
+    async fn find_session(&self, hash: &str) -> Result<Option<SessionRecord>, AuthError> {
+        sessions::find(&self.db, hash)
+            .await
+            .map_err(|_| AuthError::Unavailable)
+    }
+
+    async fn session_user(
+        &self,
+        session: &SessionRecord,
+        subject: &str,
+    ) -> Result<Option<User>, AuthError> {
+        Ok(users::find(&self.db, &session.user_id)
+            .await
+            .map_err(|_| AuthError::Unavailable)?
+            .filter(|user| user.issuer == ISSUER && user.subject == subject))
+    }
+
+    async fn refresh_session(
+        &self,
+        session: &SessionRecord,
+        tokens: Tokens,
+        purpose: &str,
+        request_id: Option<&HeaderValue>,
+    ) -> Result<Option<User>, AuthError> {
+        // Start the work deadline before the claim. It must end before the lease.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        let Some(claim) = sessions::claim_refresh(&self.db, session)
             .await
             .map_err(|_| AuthError::Unavailable)?
         else {
+            tokio::time::sleep(REFRESH_POLL_INTERVAL).await;
             return Ok(None);
         };
-        let user_id = lease.record().user_id.clone();
-        if lease.record().expires_at_ms <= now_ms()? {
-            lease.delete().await.map_err(|_| AuthError::Unavailable)?;
-            return Ok(None);
-        }
-        let purpose = session_purpose(&hash, &user_id);
-        let mut tokens: Tokens = match self.vault.open(&lease.record().sealed_tokens, &purpose) {
-            Ok(tokens) => tokens,
-            Err(_) => {
-                lease.delete().await.map_err(|_| AuthError::Unavailable)?;
-                return Ok(None);
-            }
-        };
-        let verified = match self.verifier.verify(&tokens.access_token).await {
-            Ok(user) => user,
-            Err(VerificationError::Unavailable) => return Err(AuthError::Unavailable),
-            Err(VerificationError::Invalid) => {
-                lease.delete().await.map_err(|_| AuthError::Unavailable)?;
-                return Ok(None);
-            }
-            Err(VerificationError::Expired) => {
-                let response = match self
-                    .exchange(
-                        &[
-                            ("grant_type", "refresh_token"),
-                            ("refresh_token", &tokens.refresh_token),
-                        ],
-                        headers.get("x-request-id"),
-                    )
-                    .await
-                {
-                    Ok(response) => response,
-                    Err(AuthError::InvalidGrant) => {
-                        lease.delete().await.map_err(|_| AuthError::Unavailable)?;
-                        return Ok(None);
-                    }
-                    Err(error) => return Err(error),
-                };
-                let verified = match self.verifier.verify(&response.access_token).await {
-                    Ok(user) => user,
-                    Err(VerificationError::Unavailable) => return Err(AuthError::Unavailable),
-                    Err(VerificationError::Expired | VerificationError::Invalid) => {
-                        lease.delete().await.map_err(|_| AuthError::Unavailable)?;
-                        return Ok(None);
-                    }
-                };
-                tokens.access_token = response.access_token;
-                if let Some(refresh) = response.refresh_token {
-                    if refresh.is_empty() {
-                        return Err(AuthError::Unavailable);
-                    }
-                    tokens.refresh_token = refresh;
-                }
-                let sealed = self
-                    .vault
-                    .seal(&tokens, &purpose)
-                    .map_err(|_| AuthError::Unavailable)?;
-                lease
-                    .update_tokens(sealed)
+        let result = tokio::time::timeout_at(
+            deadline,
+            self.exchange_refresh(&claim, tokens, purpose, request_id),
+        )
+        .await
+        .unwrap_or(Err(AuthError::Unavailable));
+        let (sealed_tokens, verification) = match result {
+            Ok((sealed_tokens, verification)) => (Some(sealed_tokens), verification),
+            Err(AuthError::InvalidGrant) => {
+                sessions::delete_current(&self.db, &claim)
                     .await
                     .map_err(|_| AuthError::Unavailable)?;
-                verified
+                return Ok(None);
             }
+            Err(error) => (None, Err(error)),
         };
-        if lease.record().expires_at_ms <= now_ms()? {
-            lease.delete().await.map_err(|_| AuthError::Unavailable)?;
-            return Ok(None);
-        }
-        lease.commit().await.map_err(|_| AuthError::Unavailable)?;
-        let user = users::find(&self.db, &user_id)
+        if sessions::finish_refresh(&self.db, &claim, sealed_tokens)
             .await
-            .map_err(|_| AuthError::Unavailable)?;
-        match user {
-            Some(user) if user.issuer == ISSUER && user.subject == verified.id => Ok(Some(user)),
-            _ => {
-                sessions::delete(&self.db, &hash)
-                    .await
-                    .map_err(|_| AuthError::Unavailable)?;
-                Ok(None)
-            }
+            .map_err(|_| AuthError::Unavailable)?
+        {
+            return verification.map(Some);
         }
+        Ok(None)
     }
 
-    #[tracing::instrument(skip_all, fields(operation = "auth.exchange"))]
+    async fn exchange_refresh(
+        &self,
+        session: &SessionRecord,
+        mut tokens: Tokens,
+        purpose: &str,
+        request_id: Option<&HeaderValue>,
+    ) -> Result<(String, Result<User, AuthError>), AuthError> {
+        let response = self
+            .exchange(
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", &tokens.refresh_token),
+                ],
+                request_id,
+            )
+            .await?;
+        let verification = match self.verifier.verify(&response.access_token).await {
+            Ok(verified) => match self.session_user(session, &verified.id).await {
+                Ok(Some(user)) => Ok(user),
+                Ok(None) => return Err(AuthError::InvalidGrant),
+                Err(error) => Err(error),
+            },
+            Err(VerificationError::Invalid | VerificationError::Expired) => {
+                return Err(AuthError::InvalidGrant);
+            }
+            Err(VerificationError::Unavailable) => Err(AuthError::Unavailable),
+        };
+        // Keep rotated credentials during a temporary verification failure.
+        // Authentication still requires a new successful verification.
+        tokens.access_token = response.access_token;
+        if let Some(refresh_token) = response.refresh_token {
+            tokens.refresh_token = refresh_token;
+        }
+        let sealed = self
+            .vault
+            .seal(&tokens, purpose)
+            .map_err(|_| AuthError::Unavailable)?;
+        Ok((sealed, verification))
+    }
+
     pub(crate) async fn authorize_logout(
         &self,
         headers: &HeaderMap,
@@ -426,6 +484,7 @@ impl AuthService {
                 user_id: user.id,
                 sealed_tokens,
                 expires_at_ms,
+                refresh_until_ms: None,
             },
             created_at_ms,
         )

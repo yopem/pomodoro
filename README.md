@@ -329,8 +329,12 @@ env -i PATH="$PATH" HOME="$HOME" docker compose \
 The API image also contains `pomodoro-migration`. Migrations never run on
 startup. After backup and explicit approval of the database target, invoke
 `docker compose` with the same options and
-`run --rm --no-deps api pomodoro-migration up`. This changes the database. The
-API has a 50-second stop grace period for its 35-second request drain and
+`run --rm --no-deps api pomodoro-migration up`. This changes the database. For
+the session refresh lease upgrade, drain and stop all old API replicas, apply
+the migration, then start the new replicas. Old replicas do not honor refresh
+leases. Do not serve traffic with both versions at once.
+
+The API has a 50-second stop grace period for its 35-second request drain and
 10-second database close. Remove the private env file and context when they are
 no longer needed.
 
