@@ -34,17 +34,23 @@ rankings are not included.
 
 Required tools:
 
-- An installed Bun canary with native `bun lint`, `bun fmt` and `bun check`.
-  There is no project version or revision lock. CI tracks canary; it can differ
-  from the locally installed build.
+- Bun from the exact npm package in root `package.json` (`packageManager`). CI
+  installs the same package. To install it with Node.js and npm without changing
+  your global Bun, run these commands from the repository root:
+
+  ```sh
+  tools=$(mktemp -d)
+  npm install --prefix "$tools" "$(node -p 'require("./package.json").packageManager')"
+  export PATH="$tools/node_modules/.bin:$PATH"
+  bun --revision  # 1.4.4-canary.1+b9f2ec363
+  ```
+
 - Rust `1.97.1` with rustfmt and Clippy. See `rust-toolchain.toml`.
 - Docker Compose v2, or compatible Podman Compose, for the local database.
 
 Do not change a global toolchain or replace an existing service without review.
 The commands below use the repository root as their working directory. Turbo
-owns workspace task dispatch. There is no exact Bun version/revision lock. Turbo
-uses the standard `devEngines` Bun 1.x compatibility range for discovery. It
-allows Bun 1.5 and does not select a specific version, revision or binary.
+owns workspace task dispatch.
 
 ## Install and configure
 
@@ -286,10 +292,9 @@ The archive contains committed files only. It excludes the untracked `.env`, Git
 history, local QA artifacts, and `node_modules`. Review the commit and archive
 contents before building; do not add secrets or other local files to the
 context. The build uses that supplied Bun executable without a fixed version,
-revision or checksum gate. It does not change the global installation. Use a
-trusted binary that supports the project commands. Rebuild and check after
-updating canary. The pinned base images do not make a moving Bun build
-reproducible.
+revision or checksum gate. It does not change the global installation. Use the
+pinned Bun from Prerequisites for the target platform. Check its revision before
+copying it into the build context.
 
 Create a private Compose env file outside the repository. Use a secret manager
 or a secure editor to set `PUBLIC_ORIGIN`, `DATABASE_URL`, `AUTH_CLIENT_ID`,
