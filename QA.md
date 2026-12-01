@@ -153,20 +153,336 @@ needs confirmation.
       and conditional retry, and no state change from a canceled or obsolete
       response. Reference: QA-056, QA-142, QA-146.
 
+## Session history regression checks
+
+### Shared setup
+
+Use the root `QA.md` shared setup in an approved isolated guest workspace with
+the browser time zone set to UTC. Use the existing local web origin (default
+`http://127.0.0.1:13001`) and its configured API. From `/settings`, use **Export
+backup** to save the clean baseline. In a copy of that backup, set `projects` to
+`[{"id":"qa-study","name":"Study","color":"blue","archived":false},{"id":"qa-reading","name":"Reading","color":"green","archived":false}]`
+and set `sessions` to one record:
+
+```json
+{
+  "id": "qa-focus",
+  "task_id": null,
+  "task_title": "Read",
+  "project_id": "qa-study",
+  "project_name": "Study",
+  "started_at_ms": 1767345277421,
+  "duration_seconds": 95,
+  "completed": false
+}
+```
+
+Restore the copy using the backup controls. Open
+`/reports/?period=week&date=2026-01-02&page=1`. Use **Edit Read** or the
+**Edit** button for the current title, then **Save focus record**. Before each
+case, restore this fixture unless the case lists a change to it. Save sanitized
+backup comparisons and report screenshots in `qa-artifacts/<run>/<case-id>/`.
+After each case restore the clean baseline, release case-owned browser control,
+and remove any unsanitized downloads. Record revision, date, environment, and
+result per root `QA.md`.
+
+### Pending cases
+
+- [ ] **QA-SESSION-01 · P1 — Rename without changing report totals.** Purpose:
+      preserve history when the live project name changes. With the shared
+      fixture,
+  1. Capture the total and the `Study` project row in `/reports`.
+  2. In `/projects`, edit `Study`, set **Project name** to `Research`, and
+     select **Save project**. Reopen `/reports` before editing history.
+  3. Open **Edit Read**, change only **Task name** to `Read revised`, and save.
+     Reload the report and export a backup. The historical project remains
+     `Study` before and after the record edit. Total focus and project time stay
+     equal to baseline; only `task_title` changes in `qa-focus`. Evidence:
+     `QA-SESSION-01/` report screenshots at all three stages and the
+     before/after session JSON. Cleanup: shared. Status: pending.
+- [ ] **QA-SESSION-02 · P1 — Deleted project stays selected.** Purpose: retain
+      the historical ID and name, not `No project`. With the shared fixture,
+  1. In `/projects`, delete `Study` with the **Delete project** confirmation.
+  2. Open **Edit Read** in the report. Verify the **Project** control shows
+     `Study` and offers `No project` separately. Save with no changes.
+  3. Reopen, change only **Task name** to `Read after deletion`, save and
+     reload. The original ID, name, timestamp and 95 seconds remain; the report
+     still groups the record under `Study`. Evidence: `QA-SESSION-02/` selection
+     and report screenshots plus before/after session JSON. Cleanup: shared.
+     Status: pending.
+- [ ] **QA-SESSION-03 · P1 — Time and duration edits are independent.** Purpose:
+      check precise storage, end-time math, and report updates. With the
+      fixture,
+  1. Set **Focus minutes** to `3`, save, and export; expect 180 seconds and
+     exact timestamp `1767345277421`.
+  2. Reopen, set **Start time** to `09:15`, and save. Expect timestamp
+     `1767345300000`, 180 seconds, and unchanged project snapshot.
+  3. Restore the fixture. Set only **End time** to `09:16` and save. Expect 83
+     seconds (round 82.579), exact original timestamp and unchanged project.
+  4. Restore the fixture. Set only **Date** to `2026-01-03` and save. Expect
+     timestamp `1767431640000` (`09:14` UTC), 95 seconds, and unchanged project.
+     Check that the report moves the record to January 3. Evidence:
+     `QA-SESSION-03/` session exports and resulting report totals. Cleanup:
+     shared. Status: pending.
+- [ ] **QA-SESSION-04 · P1 — Explicit project reassignment and removal.**
+      Purpose: confirm intentional grouping changes. With the shared fixture,
+  1. Edit `Read`, select `Reading`, save, and export. Expect `qa-reading` and
+     `Reading`; timestamp and duration are unchanged.
+  2. Reopen, select `No project`, save and reload. Expect `project_id: null`,
+     `project_name: ""`, the `No project` report row, and unchanged total.
+     Evidence: `QA-SESSION-04/` report and session exports. Cleanup: shared.
+     Status: pending.
+- [ ] **QA-SESSION-05 · P1 — Existing long duration and invalid replacements.**
+      Purpose: keep stored values outside the manual entry limit editable
+      without expanding that limit. Restore the fixture with
+      `duration_seconds: 90001`.
+  1. Change the title only and save. Expect exactly 90001 seconds after reload.
+  2. Reopen and set **Focus minutes** to `1441`. Save. Expect inline limit
+     feedback and no write. Repeat with `0`, then with start `09:14` and end
+     `09:13` (restore the minutes before the last variant). Expect invalid
+     fields to receive focus; values in the saved record do not change.
+     Evidence: `QA-SESSION-05/` field errors, focus, and session exports.
+     Cleanup: shared. Status: pending.
+- [ ] **QA-SESSION-06 · P1 — Create a manual record.** Purpose: retain add flow.
+      With the shared fixture, select **Add focus time**, set **Date** to
+      `2026-01-02`, **Task name** to `Manual read`, **Project** to `Reading`,
+      leave start and end blank, and enter `25` minutes. Save and reload. Expect
+      a new session at noon UTC (`1767355200000`) with 1500 seconds and
+      `qa-reading` / `Reading`; the original record is unchanged. Evidence:
+      `QA-SESSION-06/` report and session exports. Cleanup: shared. Status:
+      pending.
+- [ ] **QA-SESSION-07 · P1 — Project disappears before save.** Purpose: avoid
+      assigning a stale project or silently clearing it. Open the fixture
+      workspace in two same-origin browser tabs. In tab A edit `Read` and select
+      `Reading`. In tab B delete `Reading`. In tab A save. Expect the dialog to
+      stay open, a project-unavailable error, and the stored `Study` session
+      unchanged. Select `No project` and save to recover. Evidence:
+      `QA-SESSION-07/` error and before/after session exports. Cleanup: shared;
+      close only the case tab. Status: pending.
+
+Coverage: snapshot retention and totals 01–02; independent precision 03; project
+selection 04 and 07; manual validation 05; add flow 06. No backend schema,
+authorization, PWA, or deployment behavior changes.
+
+## Local logout and concurrent authentication
+
+### Shared setup
+
+Use the isolated PostgreSQL database, server toolchain and local origin in the
+root `QA.md` setup. Apply the new refresh lease migration to the disposable
+database before starting the new backend. Stop old backend replicas before
+enabling refresh on the new version; old code does not honor the lease. Sign in
+through the approved issuer as accounts A and B. Obtain their app user IDs from
+`GET /api/session`; use their isolated cookie jars. Use
+`X-Pomodoro-User: <A ID>` and `Origin: <QA origin>` on A's logout. Use a second
+backend process only in the approved concurrency environment. Issuer delay,
+token rotation, and failure controls require an approved issuer fixture or
+controlled QA egress; no local issuer override is shipped. Mark those cases
+blocked until the fixture or controls exist. Save sanitized status summaries and
+timestamped DB/issuer traces to ignored `docs/qa-auth-evidence/`; omit cookies,
+token bodies, hashes, personal data and live headers. Delete isolated
+users/session data and stop only QA processes after each case, or reset the
+disposable database after all cases.
+
+- [ ] **AUTH-F2-01 · P0 — Local logout during issuer outage.** With A's live app
+      session and expired access token, deny QA backend access to issuer
+      endpoints. `POST /auth/logout` as A. Expect `204`, both app cookie
+      expirations, and deletion of only A's session. Expect no issuer request
+      and no app session on subsequent `GET /api/session` using the former
+      cookie. Record status, expiration attributes and scoped row counts.
+- [ ] **AUTH-F2-02 · P0 — Origin and account checks.** With fresh A and B app
+      sessions, separately send A logout with missing, duplicate or foreign
+      `Origin` (expect `403`); with correct origin but missing, duplicate or
+      malformed `X-Pomodoro-User` (expect `400`); and with B's ID (expect
+      `409`). Each must leave both rows and cookies intact. With correct headers
+      but missing or expired app session expect `401`. Save status and row-count
+      evidence. Confirm workspace requests still require verified issuer
+      identity.
+- [ ] **AUTH-F4-01 · P1 — Routine verification and pool use.** Use concurrent
+      `GET /api/session` requests for live A with a cold JWKS cache. Delay the
+      allowed JWKS response. Inspect PostgreSQL while requests wait: no state
+      `idle in transaction`, session row lock or checked-out auth connection
+      from these requests. Restore issuer response and expect `200` and A's app
+      ID. Save sanitized DB activity and status timelines.
+- [ ] **AUTH-F4-02 · P0 — Coordinated refresh and rotation.** Expire A's access
+      token but keep its app session live. Send parallel `GET /api/session`
+      requests to two replicas against the same DB. Delay a successful rotating
+      refresh, then release it. Expect one refresh exchange, both requests to
+      return A on completion, and a subsequent request to reuse the new state.
+      Inspect DB activity during the delay as in AUTH-F4-01. Save status, issuer
+      call counts and activity timelines.
+- [ ] **AUTH-F4-03 · P0 — Logout during refresh.** Hold A's refresh response
+      after the exchange starts. Log out as A before releasing it. Expect
+      immediate local `204`; release the response and expect the pending lookup
+      to return `200` with `user: null`, no row recreated, and B unaffected.
+      Repeat with app expiry during the exchange. Save status and scoped DB
+      counts.
+- [ ] **AUTH-F4-04 · P0 — Refresh failure and abandoned owner.** On separate
+      expired-access sessions, return `invalid_grant` (expect `200` with
+      `user: null` and deleted row), then return a transient issuer error
+      (expect `503` and intact row, then successful retry). Interrupt a replica
+      after claim but before the exchange reaches the issuer; wait for claim
+      expiry and expect another replica to refresh. Return a refreshed token for
+      the wrong subject in a separate run (expect no authorized response and no
+      live row). Save status, row counts and refresh timelines. A lost response
+      after issuer-side token rotation can require sign-in again.
+- [ ] **AUTH-F4-05 · P1 — Migration compatibility.** On isolated PostgreSQL with
+      the previous migration and an existing app session, apply the new
+      migration using the existing migration command. Verify existing rows start
+      without a lease and authenticate after startup. Stop the new backend and
+      use the existing migration rollback command for the new migration only;
+      verify original session data remains. Save migration versions and
+      sanitized row counts.
+
+Coverage: local authorization and request guards → AUTH-F2-01/02; verification
+and refresh pool use, ownership, revocation and retry → AUTH-F4-01 through 04;
+database rollout → AUTH-F4-05. UI, PWA, analytics and unrelated APIs are out of
+scope.
+
+## Account reconcile decisions
+
+### Setup
+
+Use `QA.md` shared setup and its approved isolated account A. Use account B only
+in the ownership case. Use the pinned browser/runtime and documented localhost
+web origin (`127.0.0.1:13001` for Vite). Run P0 before P1. Save A's workspace
+baseline before each case. Use the existing fault procedures linked from
+`QA.md`; if a fault point is not available on this revision, stop and record it
+as blocked rather than changing production data. Save only sanitized request
+order, revisions, hashes, status text, and named fixture results in
+`qa-artifacts/account-sync/<case-id>/result.md`. No credentials or full private
+snapshots. Release held requests, remove case-owned hooks, restore storage and
+network settings, restore the isolated baseline, and remove only named QA data.
+
+- [ ] **QA-SYNC-01 · P1 — Acknowledge or apply the server copy.** Pending.
+      Covers the clean reconciliation paths. In isolated A, let task
+      `QA sync baseline` settle. 1. Reload at `/` with an equal local and remote
+      copy. 2. Use A in a second isolated browser profile to save
+      `QA sync remote`; reload the first profile with its unchanged local
+      copy. 3. Repeat with the first profile's primary account cache absent and
+      no journal (QA-310). Inspect the account status, task names, stamp and
+      network trace. Equal copies need no `PUT`; unchanged or fresh local data
+      receives the server copy and its stamp without a `PUT`. Both profiles show
+      the expected data after reload. Save variant results and apply shared
+      cleanup.
+- [ ] **QA-SYNC-02 · P0 — Journal before dispatch.** Pending. Covers safe local
+      saves and the before-send baseline check (QA-309–311). With matching
+      server and acknowledged revisions, add `QA sync local`. 1. Observe journal
+      creation and the `PUT /api/workspace` in order; allow a successful
+      response. 2. Repeat with journal creation blocked. 3. Repeat with a newer
+      persisted edit (`QA sync newest`) added before dispatch. Inspect the
+      journal and trace. The first request uses the acknowledged revision,
+      follows a durable journal write, and retires the journal only after
+      acknowledgement. No request leaves after a failed journal write. No
+      request sends the obsolete snapshot in step 3; the newest edit remains.
+      Save the evidence and apply shared cleanup.
+- [ ] **QA-SYNC-03 · P0 — Pending request recovery.** Pending. Covers journal
+      precedence (QA-310–312). Use `QA sync local` and a guest task
+      `QA sync guest`.
+  1. Hold the save response after commit and reload. 2. Repeat before commit or
+     with a nonmatching remote hash. 3. Repeat with a pending import, then a
+     pending resolution (matching newer revision and hash, ambiguous
+     predecessor, and nonmatching revision or hash). 4. Repeat with the primary
+     cache absent. Observe `GET /api/workspace`, the journal identity, and the
+     conflict status. A proven save or unambiguous resolution can finish;
+     uncertain attempts, pending imports, or missing primary data remain for
+     review without automatic resends. Check that a proven result does not
+     overwrite a later local edit. Save the variant results and apply shared
+     cleanup.
+- [ ] **QA-SYNC-04 · P0 — Reject an obsolete owner.** Pending. Covers the
+      asynchronous continuation guards (QA-303, QA-315). Start A with
+      `QA sync private A` and B without that task. 1. Hold A's workspace read or
+      remote hash completion and switch to B through the approved account
+      flow. 2. Release A's continuation. 3. Repeat while the local hash,
+      replacement lock, or stamp lock is pending. Inspect request order, visible
+      task names, stamps and journals. A's obsolete work cannot replace B's
+      cache, acknowledge a stamp, retire a journal, publish a stale conflict, or
+      send a save. Save the sanitized results and apply shared cleanup,
+      including restoring the original signed-in state.
+- [ ] **QA-SYNC-05 · P0 — Keep both copies on disagreement.** Pending. Covers
+      the conflict branches (QA-309–311). Start from a matched stamp and
+      workspace; use `QA sync local` and `QA sync remote` as divergent edits. 1.
+      Make both changes and reload the first profile. 2. Repeat with an invalid
+      stamp and differing hashes. 3. Use the isolated stamp fault procedure to
+      set a newer stamp or a same-revision stamp with a different hash, even
+      when the workspaces match. Inspect the conflict status, local/remote task
+      names, stamps, and write trace. No automatic replacement, acknowledgement,
+      or `PUT` occurs. The revision disagreement retains its specific message.
+      Save variant results and apply shared cleanup, including restoring the
+      original stamp.
+
+Coverage: normal alignment → QA-SYNC-01; local write and ordering → QA-SYNC-02;
+pending save/import/resolution → QA-SYNC-03; ownership → QA-SYNC-04; conflict
+and invalid or mismatched stored baselines → QA-SYNC-05. PWA, payment, and
+deployment are out of scope: no changes to those boundaries.
+
 ## Timer, tasks, and collections
 
-- [ ] **QA-316 · P1 — Timer lifecycle.** In an isolated guest workspace, select
-      `Read chapter 1`, start a focus run, briefly pause, resume, and reload
-      while running. Let it complete and reload again. Verify the finish
-      estimate and progress follow active time, short pauses keep fractional
-      time, and history gains exactly one record. Check skip and reset
-      separately with no extra record. Reference: QA-006–008, QA-027,
-      QA-050–051, QA-174, QA-225.
-- [ ] **QA-317 · P1 — Obsolete timer controls.** With a running timer, open its
-      reset, skip, or phase-change confirmation. Pause/resume, replace the run,
-      or let the original run complete before submitting, using the variants in
-      QA-038–043. Verify a stale control cannot act on the replacement run and
-      natural completion wins without duplicate history. Reference: QA-038–043.
+Use the isolated guest setup in root `QA.md`. Run from the repository root. Use
+the existing local web origin (`http://127.0.0.1:13001` by default), the project
+Bun pin, and two tabs from the same disposable browser profile. Confirm Web
+Locks are available. Save the guest baseline before each case. Record the
+revision, Bun and browser versions, and origin. Use ignored artifacts under
+`qa-artifacts/<run>/<case-id>/`. Run P1 cases after any applicable P0 cases in
+`QA.md`. Do not run browser, runtime, build, or automated tests without
+approval.
+
+- [ ] **QA-317 · P1 · Pending — Stale timer actions stay local.**
+  - **Purpose:** An outdated timer action cannot write the workspace, replace
+    the timer UI with a storage error, or interrupt sound on a current run.
+  - **Prerequisites and inputs:** Use the shared guest setup. Set a 2-minute
+    focus period and audible rain focus sound. Start a focus run in tab A and
+    confirm that audio is active. Open `/` in A and `/focus` in B.
+  - **Steps:** (1) In A, open Reset and leave its confirmation open. (2) In B,
+    pause and resume the run. (3) Wait for A to show the current run behind the
+    dialog, then confirm the old Reset. (4) Confirm that a fresh Pause works in
+    A and clears its alert. (5) Restore the baseline and repeat with Skip and
+    Short break, then with B letting the old run complete and starting a
+    replacement. For non-dialog Start/Pause races, use the existing lock/clock
+    procedure in the QA-038–043 references in root `QA.md`.
+  - **Expected:** Only the timer card shows
+    `Timer changed in another tab. Review it before retrying.` The current run,
+    audio if enabled, and other workspace controls remain available. The
+    rejected action does not change the run ID, deadline, phase, history,
+    counters, or stored workspace bytes. A fresh action applies to the current
+    run. A stale owner cannot change a later workspace. Use existing ownership
+    case coverage for the latter.
+  - **Evidence:** Save the timer alert screenshot and before/after storage,
+    history, and audio observations under `qa-artifacts/<run>/QA-317/`.
+  - **Cleanup:** Close B, release any test lock, and restore the guest baseline
+    and sound settings. Stop only services started for this case.
+
+- [ ] **QA-316 · P1 · Pending — Timer transitions preserve accounting.**
+  - **Purpose:** Timer transition extraction preserves locked persistence,
+    partial history, phase order, and automatic completion.
+  - **Prerequisites and inputs:** Use the shared guest setup. Select task
+    `Read chapter 1` (estimate 1) in project `Study`. Set Focus, Short break,
+    and Long break to 1 minute, long break interval to 2, and enable auto-check,
+    check-to-bottom, auto-start breaks, and auto-start focus. Add an unchecked
+    task `Review notes` below the selected task.
+  - **Steps:** (1) Start, pause after more than 1 second at a fractional
+    remainder, reload, and resume on `/focus`. (2) Repeat from a saved running
+    baseline for Reset, Skip, and Short break. Confirm each interruption. (3)
+    From a fresh baseline, let two focus runs complete with both tabs open. For
+    the deadline/action tie, use root `QA.md` references QA-038–043. (4) Repeat
+    a focus completion with auto-start breaks off and a break completion with
+    auto-start focus off. (5) Repeat Reset before one second.
+  - **Expected:** Pause preserves the run ID, start time, and millisecond
+    precision. Each interrupted focus run of at least one second records one
+    incomplete record with its original task and project, a floored duration,
+    and no completion count change. Reset stays in its phase; Skip goes to a
+    short break; phase selection goes to its target. A subsecond interruption
+    and a completed break add no focus record. Natural completion wins for a
+    still-current timer at its deadline. Each natural focus completion records
+    once across both tabs. It increments the focus and task counts, checks and
+    moves the task to the bottom, and chooses short then long break. Enabled
+    auto-start creates a new run at the transition; disabled auto-start leaves
+    the next phase stopped. Reload preserves results.
+  - **Evidence:** Save clock, run ID, deadline, task order, session and count
+    comparisons for each variant under `qa-artifacts/<run>/QA-316/`.
+  - **Cleanup:** Release any test lock, close B, and restore guest baseline,
+    timer settings, and test clock. Stop only services started for this case.
+
 - [ ] **QA-318 · P1 — Task queue.** Create `Read chapter 1` (estimate 2, note
       `Pages 1–10`) and `Review notes` (estimate 1). Edit, reorder, select, and
       complete the tasks. Cancel one removal, then remove the intended task.
@@ -366,3 +682,13 @@ needs confirmation.
 
 Payments, external task integrations, webhooks, analytics, queues, and native
 clients are outside this QA plan because the app does not use them.
+
+## Bun setup and lint scope
+
+- [ ] QA-350 (P1, pending): From a clean Linux checkout with Node/npm, follow
+      README setup. Compare `bun --revision` with the documented revision, run
+      the frozen install, then run the CI type, lint, and format commands.
+      Confirm the workflow reads `packageManager`, web rules remain active, and
+      removed notes/desktop paths do not exist in `git ls-files`. Save sanitized
+      command output in `qa-artifacts/QA-350/`. Remove the temporary checkout
+      and tool prefix.
