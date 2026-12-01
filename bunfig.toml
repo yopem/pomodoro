@@ -897,49 +897,6 @@ files = ["**/env.ts", "**/env/**"]
 rules = { "quality/no-environment-access" = "off" }
 
 [[lint.overrides]]
-files = ["packages/notes/src/**/*.ts"]
-[lint.overrides.rules]
-"no-restricted-imports" = [
-  "error",
-  { "paths" = [{ "name" = "react", "importNames" = ["useEffect", "useCallback", "useMemo"], "message" = "Use derived values, event handlers, framework APIs, and React Compiler." }], "patterns" = [{ "group" = ["node:*", "bun", "react", "react/**", "@gpuix/**", "@pomodoro/env", "@pomodoro/env/**", "@pomodoro/desktop", "@pomodoro/desktop/**", "fs", "fs/*", "path", "path/*", "os", "crypto", "child_process", "worker_threads", "net", "tls", "http", "https", "dns", "stream", "zlib", "vm", "module", "sqlite"], "message" = "Keep shared note contracts platform-neutral." }, { "group" = ["../**", "**/../**"], "message" = "Use canonical imports instead of parent-relative paths." }, { "group" = ["@pomodoro/server", "@pomodoro/server/**", "@server", "@server/**", "**/apps/server/**"], "message" = "Keep Rust server code out of frontend imports." }] },
-]
-"no-restricted-globals" = [
-  "error",
-  "Bun",
-  "process",
-  "Buffer",
-  "require",
-  "__dirname",
-  "__filename",
-  "window",
-  "document",
-  "navigator",
-  "localStorage",
-  "sessionStorage",
-]
-
-[[lint.overrides]]
-files = [
-  "apps/desktop/src/features/**/service.ts",
-  "apps/desktop/src/features/**/store.ts",
-  "apps/desktop/src/features/tasks/periodic.ts",
-  "apps/desktop/src/features/assistant/*.ts",
-]
-[lint.overrides.rules]
-"no-restricted-imports" = [
-  "error",
-  { "paths" = [{ "name" = "react", "importNames" = ["useEffect", "useCallback", "useMemo"], "message" = "Use derived values, event handlers, framework APIs, and React Compiler." }], "patterns" = [{ "group" = ["react", "react/**", "@gpuix/**", "@/components/**", "@/features/*/components/**", "@/app"], "message" = "Keep domain services independent of native UI." }, { "group" = ["../**", "**/../**"], "message" = "Use canonical imports instead of parent-relative paths." }, { "group" = ["@pomodoro/server", "@pomodoro/server/**", "@server", "@server/**", "**/apps/server/**"], "message" = "Keep Rust server code out of frontend imports." }] },
-]
-
-[[lint.overrides]]
-files = ["apps/desktop/src/platform/**/*.ts"]
-[lint.overrides.rules]
-"no-restricted-imports" = [
-  "error",
-  { "paths" = [{ "name" = "react", "importNames" = ["useEffect", "useCallback", "useMemo"], "message" = "Use derived values, event handlers, framework APIs, and React Compiler." }], "patterns" = [{ "group" = ["@/features/**", "@/app"], "message" = "Platform adapters must not import feature implementations." }, { "group" = ["../**", "**/../**"], "message" = "Use canonical imports instead of parent-relative paths." }, { "group" = ["@pomodoro/server", "@pomodoro/server/**", "@server", "@server/**", "**/apps/server/**"], "message" = "Keep Rust server code out of frontend imports." }] },
-]
-
-[[lint.overrides]]
 files = ["apps/web/src/components/ui/**/*.{ts,tsx,js,jsx}"]
 rules = { "yopem-ui/enforce-styling-methods" = "off", "yopem-ui/no-restyle" = "off", "yopem-ui/prefer-layout-primitives" = "off", "yopem-ui/static-stylex" = "off", "yopem-ui/no-raw-stylex-colors" = "off" }
 
