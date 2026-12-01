@@ -1246,26 +1246,40 @@ export async function applyTemplate(
 
 export async function saveSession(
   input: {
-    session: Session
+    session: Omit<Session, "project_name">
     expected: Session | null
   },
   ownership: MutationOwnership,
 ) {
-  const session = sessionSchema.parse(input.session)
+  const { session: draft } = input
 
   const expected =
     input.expected === null ? null : sessionSchema.parse(input.expected)
 
   await mutate((workspace) => {
-    if (workspace.timer.run_id === session.id)
+    if (workspace.timer.run_id === draft.id)
       throw new Error("The active timer owns this session ID")
 
-    const current =
-      workspace.sessions.find((item) => item.id === session.id) ?? null
+    const index = workspace.sessions.findIndex((item) => item.id === draft.id)
+    const current = workspace.sessions[index] ?? null
 
     if (JSON.stringify(current) !== JSON.stringify(expected))
       throw new Error("Session changed. Review it before retrying.")
-    const index = workspace.sessions.findIndex((item) => item.id === session.id)
+
+    let projectName = ""
+
+    if (current && current.project_id === draft.project_id) {
+      projectName = current.project_name
+    } else if (draft.project_id !== null) {
+      const project = workspace.projects.find(
+        (item) => item.id === draft.project_id && !item.archived,
+      )
+
+      if (!project) throw new Error("Selected project is no longer available")
+      projectName = project.name
+    }
+
+    const session = sessionSchema.parse({ ...draft, project_name: projectName })
 
     if (index < 0) workspace.sessions.push(session)
     else workspace.sessions[index] = session

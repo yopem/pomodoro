@@ -38,45 +38,120 @@ function isSubmitting(state: { isSubmitting: boolean }) {
   return state.isSubmitting
 }
 
-const entrySchema = z
-  .object({
-    date: z.iso.date(),
-    title: z.string().trim().min(1, "Enter a task name").max(500),
-    minutes: z.number().int().min(1, "Enter at least 1 minute").max(1440),
-    project: z.string(),
-    start: z.union([
-      z.literal(""),
-      z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    ]),
-    end: z.union([
-      z.literal(""),
-      z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    ]),
-  })
-  .superRefine((value, context) => {
-    if (value.end && (!value.start || value.end <= value.start)) {
-      context.addIssue({
-        code: "custom",
-        path: ["end"],
-        message: "End time must be after the start time on the same day",
-      })
-    }
-  })
+function sessionEntrySchema(initialMinutes: number) {
+  return z
+    .object({
+      date: z.iso.date(),
+      title: z.string().trim().min(1, "Enter a task name").max(500),
+      minutes: z
+        .number()
+        .int()
+        .min(1, "Enter at least 1 minute")
+        .refine(
+          (minutes) => minutes <= 1440 || minutes === initialMinutes,
+          "Enter at most 1440 minutes",
+        ),
+      project: z.string(),
+      start: z.union([
+        z.literal(""),
+        z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      ]),
+      end: z.union([
+        z.literal(""),
+        z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      ]),
+    })
+    .superRefine((value, context) => {
+      if (value.end && (!value.start || value.end <= value.start)) {
+        context.addIssue({
+          code: "custom",
+          path: ["end"],
+          message: "End time must be after the start time on the same day",
+        })
+      }
+    })
+}
+
+function localTimeInputValue(date: Date) {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
+
+type SessionEntry = z.infer<ReturnType<typeof sessionEntrySchema>>
+
+function sessionEntryTiming({
+  value,
+  initialValues,
+  session,
+}: {
+  value: SessionEntry
+  initialValues: SessionEntry
+  session: Session | null
+}) {
+  let startedAtMs = session?.started_at_ms
+
+  if (
+    startedAtMs === undefined ||
+    value.date !== initialValues.date ||
+    value.start !== initialValues.start
+  ) {
+    const start = new Date(`${value.date}T${value.start || "12:00"}:00`)
+    startedAtMs = start.getTime()
+
+    if (!Number.isFinite(startedAtMs) || localDateText(start) !== value.date)
+      throw new Error("Enter a valid local date and time")
+
+    if (value.start && localTimeInputValue(start) !== value.start)
+      throw new Error("This local time does not exist in your time zone")
+  }
+
+  let durationSeconds = session?.duration_seconds
+
+  if (value.end) {
+    const end = new Date(`${value.date}T${value.end}:00`)
+    durationSeconds = Math.round((end.getTime() - startedAtMs) / 1000)
+  } else if (
+    durationSeconds === undefined ||
+    value.minutes !== initialValues.minutes
+  ) {
+    durationSeconds = value.minutes * 60
+  }
+
+  return { startedAtMs, durationSeconds }
+}
 
 function sessionProjectItems(
   projects: readonly Project[],
   session: Session | null,
 ) {
-  return [
+  const sessionProjectId = session?.project_id ?? null
+  const sessionProjectName = session?.project_name ?? ""
+
+  const projectItems = [
     { value: "", label: "No project" },
     ...projects
       .values()
-      .filter(
-        (project) => !project.archived || project.id === session?.project_id,
-      )
-      .map((project) => ({ value: project.id, label: project.name }))
+      .filter((project) => !project.archived || project.id === sessionProjectId)
+      .map((project) => ({
+        value: project.id,
+        label:
+          project.id === sessionProjectId
+            ? sessionProjectName || project.name
+            : project.name,
+      }))
       .toArray(),
   ]
+
+  if (
+    sessionProjectId !== null &&
+    !projectItems.some((item) => item.value === sessionProjectId)
+  ) {
+    projectItems.push({
+      value: sessionProjectId,
+      label: sessionProjectName || "Deleted project",
+    })
+  }
+
+  return projectItems
 }
 
 export function SessionEditor({
@@ -98,47 +173,32 @@ export function SessionEditor({
   const [error, setError] = useState<string | null>(null)
   const initialDate = session ? new Date(session.started_at_ms) : null
 
-  const initialTime = initialDate
-    ? `${String(initialDate.getHours()).padStart(2, "0")}:${String(initialDate.getMinutes()).padStart(2, "0")}`
-    : ""
+  const initialValues = {
+    date: initialDate ? localDateText(initialDate) : date,
+    title: session?.task_title ?? "",
+    minutes: session
+      ? Math.max(1, Math.round(session.duration_seconds / 60))
+      : 25,
+    project: session?.project_id ?? "",
+    start: initialDate ? localTimeInputValue(initialDate) : "",
+    end: "",
+  }
+
+  const entrySchema = sessionEntrySchema(initialValues.minutes)
 
   const form = useForm({
-    defaultValues: {
-      date: initialDate ? localDateText(initialDate) : date,
-      title: session?.task_title ?? "",
-      minutes: session
-        ? Math.max(1, Math.round(session.duration_seconds / 60))
-        : 25,
-      project: session?.project_id ?? "",
-      start: initialTime,
-      end: "",
-    },
+    defaultValues: initialValues,
     validators: { onBlur: entrySchema, onSubmit: entrySchema },
     onSubmit: async ({ value }) => {
       setError(null)
 
       try {
-        const start = new Date(`${value.date}T${value.start || "12:00"}:00`)
+        const { startedAtMs, durationSeconds } = sessionEntryTiming({
+          value,
+          initialValues,
+          session,
+        })
 
-        if (
-          !Number.isFinite(start.getTime()) ||
-          localDateText(start) !== value.date
-        )
-          throw new Error("Enter a valid local date and time")
-
-        if (
-          value.start &&
-          `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}` !==
-            value.start
-        )
-          throw new Error("This local time does not exist in your time zone")
-        const end = value.end ? new Date(`${value.date}T${value.end}:00`) : null
-
-        const duration = end
-          ? Math.round((end.getTime() - start.getTime()) / 1000)
-          : value.minutes * 60
-
-        const project = projects.find((item) => item.id === value.project)
         await saveSession(
           {
             expected: session,
@@ -146,10 +206,12 @@ export function SessionEditor({
               id: session?.id ?? nanoid(),
               task_id: session?.task_id ?? null,
               task_title: value.title.trim(),
-              project_id: project?.id ?? null,
-              project_name: project?.name ?? "",
-              started_at_ms: start.getTime(),
-              duration_seconds: duration,
+              project_id:
+                session && value.project === initialValues.project
+                  ? session.project_id
+                  : value.project || null,
+              started_at_ms: startedAtMs,
+              duration_seconds: durationSeconds,
               completed: session?.completed ?? false,
             },
           },
