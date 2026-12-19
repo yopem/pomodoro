@@ -20,7 +20,9 @@ pub async fn create(
         session.put(PENDING_LOGIN, login);
         url.into()
     };
-    Ok(Redirect::to(destination).with_header("cache-control", "no-store"))
+    Ok(Redirect::to(destination)
+        .status(303)
+        .with_header("cache-control", "no-store"))
 }
 
 #[utoipa::path(get, path = "/auth/callback", responses((status = 303),(status = 400),(status = 403),(status = 502)))]
@@ -65,10 +67,10 @@ pub async fn callback(
     let user_id = crate::models::users::provision(subject).await?;
     session.regenerate()?;
     session.put(SESSION_USER, user_id);
-    Ok(private(Redirect::to("/").into_response()))
+    Ok(private(Redirect::to("/").status(303).into_response()))
 }
 
-#[utoipa::path(post, path = "/auth/logout", params(("X-Pomodoro-User" = String, Header)), security(("account_cookie" = [])), responses((status = 204),(status = 401),(status = 403)))]
+#[utoipa::path(post, path = "/auth/logout", params(("X-Pomodoro-User" = String, Header)), security(("account_cookie" = [])), responses((status = 204),(status = 400),(status = 401),(status = 403),(status = 409)))]
 pub async fn destroy(session: Session, request: Request) -> laravel::Result<Response> {
     if let Err(response) = crate::http::account(&request) {
         return Ok(response);

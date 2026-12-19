@@ -88,12 +88,21 @@ fn account(request: &Request) -> Result<String, Response> {
         ));
     };
     let mut headers = request.headers().get_all("x-pomodoro-user").iter();
-    if headers.next().and_then(|v| v.to_str().ok()) != Some(user.as_str())
-        || headers.next().is_some()
-    {
+    let expected = headers
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| crate::focus::is_valid_id(v));
+    if expected.is_none() || headers.next().is_some() {
         return Err(failure(
-            StatusCode::FORBIDDEN,
-            "The workspace owner changed",
+            StatusCode::BAD_REQUEST,
+            "X-Pomodoro-User must identify the expected account",
+            request.id(),
+        ));
+    }
+    if expected != Some(user.as_str()) {
+        return Err(failure(
+            StatusCode::CONFLICT,
+            "The signed-in account changed. Reload before retrying.",
             request.id(),
         ));
     }
@@ -128,12 +137,14 @@ fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Response> {
         )
     })
 }
+
 #[utoipa::path(get, path = "/api/session", responses((status = 200, body = SessionResponse), (status = 503, body = ErrorResponse), (status = 400, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
 pub async fn session(request: Request) -> Json<SessionResponse> {
     Json(SessionResponse {
         user: current_user(&request).map(|id| UserDto { id, name: None }),
     })
 }
+
 #[utoipa::path(get, path = "/api/workspace", params(("X-Pomodoro-User" = String, Header)), security(("account_cookie" = [])), responses((status = 200, body = WorkspaceResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 503, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
 pub async fn load_workspace(request: Request) -> laravel::Result<Response> {
     let user = match account(&request) {
@@ -147,6 +158,7 @@ pub async fn load_workspace(request: Request) -> laravel::Result<Response> {
         },
     )
 }
+
 #[utoipa::path(put, path = "/api/workspace", params(("X-Pomodoro-User" = String, Header)), request_body = SaveWorkspaceRequest, security(("account_cookie" = [])), responses((status = 200, body = WorkspaceResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 413, body = ErrorResponse), (status = 503, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 415, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
 pub async fn save_workspace(request: Request) -> laravel::Result<Response> {
     let user = match account(&request) {
@@ -178,6 +190,7 @@ pub async fn save_workspace(request: Request) -> laravel::Result<Response> {
         },
     )
 }
+
 #[utoipa::path(post, path = "/api/workspace/import", params(("X-Pomodoro-User" = String, Header)), request_body = ImportWorkspaceRequest, security(("account_cookie" = [])), responses((status = 200, body = WorkspaceResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 413, body = ErrorResponse), (status = 503, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 415, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
 pub async fn import_workspace(request: Request) -> laravel::Result<Response> {
     let user = match account(&request) {
@@ -210,6 +223,7 @@ pub async fn import_workspace(request: Request) -> laravel::Result<Response> {
         },
     )
 }
+
 #[utoipa::path(get, path = "/health", responses((status = 200, body = HealthResponse), (status = 400, body = ErrorResponse)))]
 pub async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
