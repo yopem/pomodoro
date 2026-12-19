@@ -4,7 +4,7 @@ if [[ ${APP_ENV:-production} == production ]]; then
     export APP_DEBUG=false
 fi
 if [[ $# != 0 ]]; then
-    exec "$@"
+    exec pomodoro "$@"
 fi
 if [[ -z ${APP_KEY:-} ]]; then
     printf '%s\n' 'Set APP_KEY before starting Pomodoro.' >&2
