@@ -1,3 +1,24 @@
-[workspace]
-members = ["apps/server", "crates/focus", "crates/db", "crates/migration"]
-resolver = "3"
+[package]
+name = "pomodoro"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+default-run = "pomodoro"
+
+[lib]
+name = "app"
+
+[dependencies]
+laravel-rust = { version = "^0.4.0", features = ["database-postgres"] }
+laravel_core = { package = "laravel-rust-core", version = "^0.4.0" }
+mimalloc = "^0.1"
+nid = "^5.0.0"
+openidconnect = { version = "^4.0.1", features = ["timing-resistant-secret-traits"] }
+reqwest = { version = "^0.13", default-features = false, features = ["rustls-no-provider"] }
+serde = { version = "^1.0.229", features = ["derive"] }
+serde_json = "^1.0.154"
+sha2 = "^0.10.9"
+tokio = { version = "^1.54.1", features = ["time", "macros"] }
+tracing = "^0.1.44"
+utoipa = "^5.4.0"
