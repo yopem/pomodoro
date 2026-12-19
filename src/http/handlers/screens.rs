@@ -7,7 +7,7 @@ pub async fn show(request: Request) -> Page {
         .enabled();
     let page = inertia::render(
         "pomodoro",
-        props! { cspNonce => laravel::view::csp_nonce(), authEnabled => enabled },
+        props! { cspNonce => laravel::view::csp_nonce(), authEnabled => enabled, indexable => super::site_index::public_site() },
     );
     if enabled && request.path() != "/auth/login" {
         page.without_ssr()

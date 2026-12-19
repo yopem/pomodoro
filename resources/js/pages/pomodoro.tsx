@@ -84,9 +84,10 @@ export function PageMetadata({
   nonce: string | undefined
 }) {
   const title = usePageTitle(route)
+  const { props } = usePage()
 
   const canonical =
-    route === "/" && publicConfig.isProduction && publicConfig.publicOrigin
+    route === "/" && props.indexable === true && publicConfig.publicOrigin
       ? new URL("/", publicConfig.publicOrigin).href
       : undefined
 
