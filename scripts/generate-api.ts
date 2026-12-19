@@ -64,6 +64,6 @@ result.dispose()
 
 await writeFile(output, source)
 
-execFileSync("vp", ["fmt", fileURLToPath(output)], {
+execFileSync("vp", ["fmt", fileURLToPath(spec), fileURLToPath(output)], {
   stdio: "inherit",
 })

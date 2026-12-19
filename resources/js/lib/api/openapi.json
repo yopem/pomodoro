@@ -11,9 +11,7 @@
   "paths": {
     "/api/session": {
       "get": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "session",
         "responses": {
           "200": {
@@ -124,9 +122,7 @@
     },
     "/api/workspace": {
       "get": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "load_workspace",
         "parameters": [
           {
@@ -308,9 +304,7 @@
         ]
       },
       "put": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "save_workspace",
         "parameters": [
           {
@@ -561,9 +555,7 @@
     },
     "/api/workspace/import": {
       "post": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "import_workspace",
         "parameters": [
           {
@@ -814,9 +806,7 @@
     },
     "/auth/authorize": {
       "get": {
-        "tags": [
-          "http::handlers::session"
-        ],
+        "tags": ["http::handlers::session"],
         "operationId": "create",
         "responses": {
           "303": {
@@ -860,9 +850,7 @@
     },
     "/auth/callback": {
       "get": {
-        "tags": [
-          "http::handlers::session"
-        ],
+        "tags": ["http::handlers::session"],
         "operationId": "callback",
         "responses": {
           "303": {
@@ -918,9 +906,7 @@
     },
     "/auth/logout": {
       "post": {
-        "tags": [
-          "http::handlers::session"
-        ],
+        "tags": ["http::handlers::session"],
         "operationId": "destroy",
         "parameters": [
           {
@@ -1004,9 +990,7 @@
     },
     "/health": {
       "get": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "health",
         "responses": {
           "200": {
@@ -1052,9 +1036,7 @@
     },
     "/openapi.json": {
       "get": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "openapi",
         "responses": {
           "200": {
@@ -1161,9 +1143,7 @@
     },
     "/ready": {
       "get": {
-        "tags": [
-          "http"
-        ],
+        "tags": ["http"],
         "operationId": "ready",
         "responses": {
           "200": {
@@ -1277,27 +1257,17 @@
     "schemas": {
       "Alarm": {
         "type": "string",
-        "enum": [
-          "none",
-          "bell",
-          "chime"
-        ]
+        "enum": ["none", "bell", "chime"]
       },
       "ErrorResponse": {
         "type": "object",
-        "required": [
-          "error",
-          "request_id"
-        ],
+        "required": ["error", "request_id"],
         "properties": {
           "error": {
             "type": "string"
           },
           "request_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
           }
         },
@@ -1305,17 +1275,11 @@
       },
       "FocusSound": {
         "type": "string",
-        "enum": [
-          "none",
-          "rain",
-          "white_noise"
-        ]
+        "enum": ["none", "rain", "white_noise"]
       },
       "HealthResponse": {
         "type": "object",
-        "required": [
-          "status"
-        ],
+        "required": ["status"],
         "properties": {
           "status": {
             "type": "string"
@@ -1324,18 +1288,11 @@
       },
       "HourFormat": {
         "type": "string",
-        "enum": [
-          "12h",
-          "24h"
-        ]
+        "enum": ["12h", "24h"]
       },
       "ImportWorkspaceRequest": {
         "type": "object",
-        "required": [
-          "workspace",
-          "expected_revision",
-          "import_id"
-        ],
+        "required": ["workspace", "expected_revision", "import_id"],
         "properties": {
           "expected_revision": {
             "type": "integer",
@@ -1355,12 +1312,7 @@
       },
       "Project": {
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "color",
-          "archived"
-        ],
+        "required": ["id", "name", "color", "archived"],
         "properties": {
           "archived": {
             "type": "boolean"
@@ -1380,22 +1332,11 @@
       },
       "ProjectColor": {
         "type": "string",
-        "enum": [
-          "red",
-          "orange",
-          "yellow",
-          "green",
-          "blue",
-          "purple",
-          "gray"
-        ]
+        "enum": ["red", "orange", "yellow", "green", "blue", "purple", "gray"]
       },
       "SaveWorkspaceRequest": {
         "type": "object",
-        "required": [
-          "workspace",
-          "expected_revision"
-        ],
+        "required": ["workspace", "expected_revision"],
         "properties": {
           "expected_revision": {
             "type": "integer",
@@ -1436,10 +1377,7 @@
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "project_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "project_name": {
@@ -1452,10 +1390,7 @@
             "minimum": -8640000000000000
           },
           "task_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "task_title": {
@@ -1466,9 +1401,7 @@
       },
       "SessionResponse": {
         "type": "object",
-        "required": [
-          "user"
-        ],
+        "required": ["user"],
         "properties": {
           "user": {
             "oneOf": [
@@ -1635,10 +1568,7 @@
             "type": "string"
           },
           "project_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "title": {
@@ -1649,11 +1579,7 @@
       },
       "Template": {
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "tasks"
-        ],
+        "required": ["id", "name", "tasks"],
         "properties": {
           "id": {
             "type": "string",
@@ -1673,12 +1599,7 @@
       },
       "TemplateTask": {
         "type": "object",
-        "required": [
-          "title",
-          "note",
-          "estimate",
-          "project_id"
-        ],
+        "required": ["title", "note", "estimate", "project_id"],
         "properties": {
           "estimate": {
             "type": "integer",
@@ -1690,10 +1611,7 @@
             "type": "string"
           },
           "project_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "title": {
@@ -1704,11 +1622,7 @@
       },
       "Theme": {
         "type": "string",
-        "enum": [
-          "system",
-          "light",
-          "dark"
-        ]
+        "enum": ["system", "light", "dark"]
       },
       "Timer": {
         "type": "object",
@@ -1729,10 +1643,7 @@
             "minimum": 0
           },
           "deadline_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "format": "int64"
           },
           "phase": {
@@ -1745,24 +1656,15 @@
             "minimum": 0
           },
           "run_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "selected_task_id": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "started_at_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "format": "int64"
           }
         },
@@ -1770,39 +1672,25 @@
       },
       "TimerPhase": {
         "type": "string",
-        "enum": [
-          "focus",
-          "short_break",
-          "long_break"
-        ]
+        "enum": ["focus", "short_break", "long_break"]
       },
       "UserDto": {
         "type": "object",
-        "required": [
-          "id",
-          "name"
-        ],
+        "required": ["id", "name"],
         "properties": {
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{21}$"
           },
           "name": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           }
         },
         "additionalProperties": false
       },
       "WeekStart": {
         "type": "string",
-        "enum": [
-          "sunday",
-          "monday",
-          "saturday"
-        ]
+        "enum": ["sunday", "monday", "saturday"]
       },
       "Workspace": {
         "type": "object",
@@ -1857,11 +1745,7 @@
       },
       "WorkspaceResponse": {
         "type": "object",
-        "required": [
-          "user_id",
-          "workspace",
-          "revision"
-        ],
+        "required": ["user_id", "workspace", "revision"],
         "properties": {
           "revision": {
             "type": "integer",
