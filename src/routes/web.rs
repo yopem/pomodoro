@@ -1,0 +1,38 @@
+use crate::http::handlers::screens;
+use crate::http::{self, handlers::session, middleware::require_account};
+use laravel::{http::middleware::Throttle, prelude::*};
+
+pub fn routes(route: &mut Router) {
+    for path in [
+        "/",
+        "/focus",
+        "/reports",
+        "/settings",
+        "/projects",
+        "/templates",
+    ] {
+        route.get(path, screens::show).middleware(require_account);
+    }
+    route.get("/auth/login", screens::show);
+    route
+        .get("/auth/authorize", session::create)
+        .middleware(Throttle::per_minute(10).bucket("authorize"));
+    route
+        .get("/auth/callback", session::callback)
+        .middleware(Throttle::per_minute(10).bucket("callback"));
+    route
+        .post("/auth/logout", session::destroy)
+        .middleware(Throttle::per_minute(60).bucket("logout"));
+    route
+        .get("/api/session", http::session)
+        .middleware(Throttle::per_minute(240).bucket("session"));
+    route
+        .get("/api/workspace", http::load_workspace)
+        .middleware(Throttle::per_minute(240).bucket("read"));
+    route
+        .put("/api/workspace", http::save_workspace)
+        .middleware(Throttle::per_minute(120).bucket("save"));
+    route
+        .post("/api/workspace/import", http::import_workspace)
+        .middleware(Throttle::per_minute(30).bucket("import"));
+}

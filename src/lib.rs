@@ -1,7 +1,13 @@
+mod app;
+pub mod focus;
+pub mod models;
+pub mod routes;
+pub mod services;
+pub mod testing;
+pub use app::configure;
 pub mod config;
 pub mod contract;
 pub mod http;
-pub mod platform;
 
 use utoipa::{
     Modify, OpenApi,
@@ -17,9 +23,7 @@ impl Modify for HttpContract {
             .get_or_insert_with(Default::default)
             .add_security_scheme(
                 "account_cookie",
-                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(
-                    platform::auth::SESSION_COOKIE,
-                ))),
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("pomodoro_session"))),
             );
         let request_id = utoipa::openapi::header::HeaderBuilder::new()
             .schema(
@@ -49,7 +53,7 @@ impl Modify for HttpContract {
             {
                 for parameter in operation.parameters.iter_mut().flatten() {
                     if parameter.name == "X-Pomodoro-User" {
-                        parameter.schema = Some(pomodoro_focus::id_schema());
+                        parameter.schema = Some(crate::focus::id_schema());
                     }
                 }
                 for (status, response) in &mut operation.responses.responses {
@@ -78,26 +82,26 @@ impl Modify for HttpContract {
     http::health,
     http::ready,
     http::openapi,
-    platform::auth::login,
-    platform::auth::callback,
-    platform::auth::logout
+    http::handlers::session::create,
+    http::handlers::session::callback,
+    http::handlers::session::destroy
 ), components(schemas(
     http::HealthResponse,
-    pomodoro_focus::Workspace,
-    pomodoro_focus::Task,
-    pomodoro_focus::Project,
-    pomodoro_focus::ProjectColor,
-    pomodoro_focus::Template,
-    pomodoro_focus::TemplateTask,
-    pomodoro_focus::Session,
-    pomodoro_focus::Settings,
-    pomodoro_focus::Alarm,
-    pomodoro_focus::FocusSound,
-    pomodoro_focus::WeekStart,
-    pomodoro_focus::HourFormat,
-    pomodoro_focus::Theme,
-    pomodoro_focus::Timer,
-    pomodoro_focus::TimerPhase,
+    crate::focus::Workspace,
+    crate::focus::Task,
+    crate::focus::Project,
+    crate::focus::ProjectColor,
+    crate::focus::Template,
+    crate::focus::TemplateTask,
+    crate::focus::Session,
+    crate::focus::Settings,
+    crate::focus::Alarm,
+    crate::focus::FocusSound,
+    crate::focus::WeekStart,
+    crate::focus::HourFormat,
+    crate::focus::Theme,
+    crate::focus::Timer,
+    crate::focus::TimerPhase,
     contract::UserDto,
     contract::SessionResponse,
     contract::WorkspaceResponse,

@@ -1,4 +1,4 @@
-use pomodoro_server::ApiDoc;
+use app::ApiDoc;
 use utoipa::OpenApi;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
