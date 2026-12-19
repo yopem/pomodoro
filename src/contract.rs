@@ -1,4 +1,4 @@
-use pomodoro_focus::{Workspace, id_schema, is_valid_id};
+use crate::focus::{Workspace, id_schema, is_valid_id};
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
