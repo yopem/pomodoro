@@ -3,6 +3,14 @@ import createClient from "openapi-fetch"
 import type { paths } from "./schema.gen"
 
 function requestWithTimeout(request: Request) {
+  if (request.method !== "GET") {
+    const token = document.querySelector<HTMLMetaElement>(
+      'meta[name="csrf-token"]',
+    )?.content
+
+    if (token) request.headers.set("X-CSRF-TOKEN", token)
+  }
+
   return fetch(request, {
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
   })
