@@ -17,7 +17,6 @@ use crate::{
     services::accounts::SESSION_USER,
 };
 use laravel::{db, prelude::*};
-use nid::Nanoid;
 use serde::{Serialize, de::DeserializeOwned};
 use utoipa::{OpenApi, ToSchema};
 
@@ -26,18 +25,18 @@ pub struct HealthResponse {
     pub status: String,
 }
 
-fn failure(status: StatusCode, message: &str, request_id: Nanoid) -> Response {
+fn failure(status: StatusCode, message: &str, request_id: Option<&str>) -> Response {
     (
         status,
         Json(ErrorResponse {
             error: message.to_owned(),
-            request_id: Some(request_id.to_string()),
+            request_id: request_id.map(str::to_owned),
         }),
     )
         .into_response()
 }
 
-fn database_failure(error: DbError, id: Nanoid) -> Response {
+fn database_failure(error: DbError, id: Option<&str>) -> Response {
     let (status, message) = match error {
         DbError::Conflict => (
             StatusCode::CONFLICT,
@@ -85,7 +84,7 @@ fn account(request: &Request) -> Result<String, Response> {
         return Err(failure(
             StatusCode::UNAUTHORIZED,
             "Sign in to use account data",
-            Nanoid::new(),
+            request.id(),
         ));
     };
     let mut headers = request.headers().get_all("x-pomodoro-user").iter();
@@ -95,7 +94,7 @@ fn account(request: &Request) -> Result<String, Response> {
         return Err(failure(
             StatusCode::FORBIDDEN,
             "The workspace owner changed",
-            Nanoid::new(),
+            request.id(),
         ));
     }
     Ok(user)
@@ -110,7 +109,7 @@ fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Response> {
         return Err(failure(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Use application/json",
-            Nanoid::new(),
+            request.id(),
         ));
     }
     let content = request.content().map_or(&[][..], |b| b.as_ref());
@@ -118,14 +117,14 @@ fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Response> {
         return Err(failure(
             StatusCode::PAYLOAD_TOO_LARGE,
             "The workspace exceeds the request size limit",
-            Nanoid::new(),
+            request.id(),
         ));
     }
     serde_json::from_slice(content).map_err(|_| {
         failure(
             StatusCode::BAD_REQUEST,
             "A valid JSON request is required",
-            Nanoid::new(),
+            request.id(),
         )
     })
 }
@@ -144,7 +143,7 @@ pub async fn load_workspace(request: Request) -> laravel::Result<Response> {
     Ok(
         match workspaces::load(&db::default_connection()?, &user).await {
             Ok(stored) => workspace_response(stored, user),
-            Err(e) => database_failure(e, Nanoid::new()),
+            Err(e) => database_failure(e, request.id()),
         },
     )
 }
@@ -162,7 +161,7 @@ pub async fn save_workspace(request: Request) -> laravel::Result<Response> {
         return Ok(failure(
             StatusCode::BAD_REQUEST,
             "The workspace is invalid",
-            Nanoid::new(),
+            request.id(),
         ));
     };
     Ok(
@@ -175,7 +174,7 @@ pub async fn save_workspace(request: Request) -> laravel::Result<Response> {
         .await
         {
             Ok(stored) => workspace_response(stored, user),
-            Err(e) => database_failure(e, Nanoid::new()),
+            Err(e) => database_failure(e, request.id()),
         },
     )
 }
@@ -193,7 +192,7 @@ pub async fn import_workspace(request: Request) -> laravel::Result<Response> {
         return Ok(failure(
             StatusCode::BAD_REQUEST,
             "The workspace is invalid",
-            Nanoid::new(),
+            request.id(),
         ));
     };
     Ok(
@@ -207,7 +206,7 @@ pub async fn import_workspace(request: Request) -> laravel::Result<Response> {
         .await
         {
             Ok(stored) => workspace_response(stored, user),
-            Err(e) => database_failure(e, Nanoid::new()),
+            Err(e) => database_failure(e, request.id()),
         },
     )
 }
@@ -219,8 +218,8 @@ pub async fn health() -> Json<HealthResponse> {
 }
 
 #[utoipa::path(get, path = "/ready", responses((status = 200, body = HealthResponse), (status = 400, body = ErrorResponse), (status = 503, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
-pub async fn ready() -> Response {
-    let id = Nanoid::new();
+pub async fn ready(request: Request) -> Response {
+    let id = request.id();
     if matches!(
         tokio::time::timeout(
             std::time::Duration::from_secs(2),

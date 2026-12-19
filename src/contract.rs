@@ -80,7 +80,12 @@ fn deserialize_request_id<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
     let id = Option::<String>::deserialize(deserializer)?;
-    if id.as_deref().is_some_and(|value| !is_valid_id(value)) {
+    if id.as_deref().is_some_and(|value| {
+        !(1..=128).contains(&value.len())
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+    }) {
         return Err(serde::de::Error::custom("invalid request ID"));
     }
     Ok(id)
@@ -91,6 +96,6 @@ fn deserialize_request_id<'de, D: Deserializer<'de>>(
 pub struct ErrorResponse {
     pub error: String,
     #[serde(deserialize_with = "deserialize_request_id")]
-    #[schema(required, pattern = "^[A-Za-z0-9_-]{21}$")]
+    #[schema(required, pattern = "^[A-Za-z0-9_.:-]{1,128}$")]
     pub request_id: Option<String>,
 }

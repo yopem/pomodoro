@@ -29,7 +29,7 @@ impl Modify for HttpContract {
             .schema(
                 utoipa::openapi::schema::ObjectBuilder::new()
                     .schema_type(utoipa::openapi::schema::Type::String)
-                    .pattern(Some("^[A-Za-z0-9_-]{21}$")),
+                    .pattern(Some("^[A-Za-z0-9_.:-]{1,128}$")),
             )
             .description(Some("Request correlation ID"))
             .build();
