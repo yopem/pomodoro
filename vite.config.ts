@@ -143,7 +143,8 @@ const config = defineConfig({
         globDirectory: "public",
         globPatterns: [
           "build/assets/**/*.{js,css,woff2}",
-          "icons/*.{png,svg,ico,webmanifest}",
+          "icons/*.{png,svg,ico}",
+          "site.webmanifest",
           "offline.html",
           "offline.css",
         ],
