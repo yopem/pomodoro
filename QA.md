@@ -709,3 +709,82 @@ clients are outside this QA plan because the app does not use them.
       removed notes/desktop paths do not exist in `git ls-files`. Save sanitized
       command output in `qa-artifacts/QA-350/`. Remove the temporary checkout
       and tool prefix.
+
+## Full starter migration (supersedes QA-350 for new revisions)
+
+Use isolated checkout, starter toolchain, local PostgreSQL and existing QA setup. Run P0 first. Save sanitized evidence under qa-artifacts/<ID>/ and discard isolated checkout and database after each case.
+
+- [ ] QA-351 (P0, pending): Data continuity. 1. Create task `Migration A` with old client and sync. 2. Upgrade server and reload same profile. Expect one task, unchanged owner and no anonymous access to saved account data. Record before/after export and denied response.
+- [ ] QA-352 (P1, pending): Inertia navigation. 1. Start 25 minute session at /focus. 2. Visit /projects, /templates, /reports and /settings then go back. Expect same active timer and original controls. Save comparison screenshots and browser log.
+- [ ] QA-353 (P1, pending): Starter deployment. 1. Follow updated README from repository root. 2. Reload /focus offline after installation. Expect production assets, no hydration errors and original offline behavior. Save build log and network trace.
+
+## Release migration (pending)
+
+Scope: `Dockerfile`, `docker-entrypoint.sh`, `compose.yaml`,
+`compose.production.yaml`, `.dockerignore`, `.github/workflows/ci.yml`,
+`lefthook.yml`, `scripts/git-hooks.sh`, `scripts/git-hooks.test.sh`, and
+`README.md`. No queue or automatic migrations are part of this change.
+
+Shared setup: Use an isolated local checkout at the tested revision. Use the
+pinned Rust, Node, and pnpm versions and Docker Compose. Use a new local
+PostgreSQL database only. Set `.env` from `.env.example`, with `APP_KEY` and a
+URL-safe `LOCAL_POSTGRES_PASSWORD`. Set `DATABASE_URL` to that database and
+confirm its host, port, and database name. Default app URL is
+`http://127.0.0.1:13001`; confirm ports 13001 and 5432 are free. Keep evidence
+outside the repository in `/tmp/pomodoro-release-qa/`. Do not save secrets.
+All commands below run from the repository root. These cases require a separate
+QA request and approval for builds, service startup, and database changes.
+
+Coverage: startup, SSR and shutdown: QA-354; migration and existing data:
+QA-355; CI and Git hooks: QA-356. Authentication, payments, and visual design
+are not changed; check existing affected cases separately. Runtime behavior is
+not established by source review.
+
+- [ ] **QA-354 (P1): Container startup and shutdown**
+  - Purpose: Check root binary, SSR, readiness, and process supervision.
+  - Prerequisites: Shared setup; approve local image build and services. Apply
+    QA-355 to the isolated database first.
+  - Inputs: `APP_ENV=local`; default app and database ports.
+  - Steps: 1. Run `docker compose build app`. 2. Run `docker compose up -d
+    --wait app`. 3. Open the app URL and inspect `/ready`. 4. Stop app with
+    `docker compose stop app`.
+  - Expected results: Image builds; app becomes healthy; page renders with SSR;
+    `/ready` returns 200; both app and SSR stop. No migration runs at startup.
+  - Evidence: Save sanitized build and container output and response headers to
+    `/tmp/pomodoro-release-qa/QA-354.txt`; inspect health and exit status.
+  - Cleanup: Stop only services started for this case. Keep the database volume.
+  - Status: pending.
+
+- [ ] **QA-355 (P0): Explicit migration and data retention**
+  - Purpose: Verify existing Cargo migrations and no startup schema changes.
+  - Prerequisites: Shared setup; approve changes to the isolated database.
+  - Inputs: A new isolated `pomodoro` database and one non-sensitive record
+    created using the existing application workflow after migration.
+  - Steps: 1. Run `docker compose up -d --wait postgres`. 2. Export the
+    confirmed local `DATABASE_URL` in the shell. 3. Run `cargo run --locked -p
+    pomodoro-migration -- up`. 4. Start the app, create a record, stop and
+    restart it, then read the record again.
+  - Expected results: Migration succeeds against only the selected database;
+    the record survives restart; app startup does not apply migrations or
+    replace the database volume.
+  - Evidence: Save sanitized command output and record confirmation to
+    `/tmp/pomodoro-release-qa/QA-355.txt`; inspect target and results.
+  - Cleanup: Remove only isolated records if desired. Stop services started
+    for this case. Retain the volume unless its removal is separately approved.
+  - Status: pending.
+
+- [ ] **QA-356 (P1): Snapshot hooks and CI configuration**
+  - Purpose: Check staged and pushed snapshots and workspace checks.
+  - Prerequisites: Shared setup; use a disposable clone with no real remote;
+    approve focused test and CI checks. Do not push to a real remote.
+  - Inputs: A staged TypeScript change and a different unstaged change.
+  - Steps: 1. Run `bash scripts/git-hooks.test.sh`. 2. In the disposable clone,
+    stage a TypeScript change, change it again without staging, and invoke
+    `bash scripts/git-hooks.sh pre-commit`. 3. Review CI results for the tested
+    revision in a pull request, including Docker and frontend build jobs.
+  - Expected results: Focused hook test succeeds; checks use staged content and
+    leave unstaged content intact; CI reports each configured job and its result.
+  - Evidence: Save sanitized hook output and CI job links or report to
+    `/tmp/pomodoro-release-qa/QA-356.txt`; inspect snapshot and job results.
+  - Cleanup: Delete only the disposable clone. No production data is used.
+  - Status: pending.
