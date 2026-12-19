@@ -19,7 +19,7 @@ services:
         postgresql://pomodoro:${LOCAL_POSTGRES_PASSWORD:?Set
         LOCAL_POSTGRES_PASSWORD in .env}@postgres:5432/pomodoro
     ports:
-      - "127.0.0.1:${APP_PORT:-13001}:8000"
+      - "127.0.0.1:${APP_PORT:-8004}:8000"
     depends_on:
       postgres:
         condition: service_healthy

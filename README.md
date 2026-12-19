@@ -24,7 +24,7 @@ cargo run --locked -- migrate
 pnpm run dev
 ```
 
-Open `http://127.0.0.1:13001`. `SERVER_HOST` and `SERVER_PORT` control the
+Open `http://127.0.0.1:8004`. `SERVER_HOST` and `SERVER_PORT` control the
 listener. Keep `APP_URL` and `PUBLIC_ORIGIN` equal to the browser origin.
 
 ### Yopem Accounts
