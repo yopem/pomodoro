@@ -72,8 +72,8 @@ pub async fn callback(
 
 #[utoipa::path(post, path = "/auth/logout", params(("X-Pomodoro-User" = String, Header)), security(("account_cookie" = [])), responses((status = 204),(status = 400),(status = 401),(status = 403),(status = 409)))]
 pub async fn destroy(session: Session, request: Request) -> laravel::Result<Response> {
-    if let Err(response) = crate::http::account(&request) {
-        return Ok(response);
+    if let Err(error) = crate::http::account(&request) {
+        return Ok(error.response(&request));
     }
     session.invalidate()?;
     laravel::inertia::clear_history()?;

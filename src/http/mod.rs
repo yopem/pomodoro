@@ -79,12 +79,19 @@ fn current_user(request: &Request) -> Option<String> {
     request.session().ok()?.get::<String>(SESSION_USER)
 }
 
-fn account(request: &Request) -> Result<String, Response> {
+struct RequestError(StatusCode, &'static str);
+
+impl RequestError {
+    fn response(self, request: &Request) -> Response {
+        failure(self.0, self.1, request.id())
+    }
+}
+
+fn account(request: &Request) -> Result<String, RequestError> {
     let Some(user) = current_user(request) else {
-        return Err(failure(
+        return Err(RequestError(
             StatusCode::UNAUTHORIZED,
             "Sign in to use account data",
-            request.id(),
         ));
     };
     let mut headers = request.headers().get_all("x-pomodoro-user").iter();
@@ -93,49 +100,40 @@ fn account(request: &Request) -> Result<String, Response> {
         .and_then(|v| v.to_str().ok())
         .filter(|v| crate::focus::is_valid_id(v));
     if expected.is_none() || headers.next().is_some() {
-        return Err(failure(
+        return Err(RequestError(
             StatusCode::BAD_REQUEST,
             "X-Pomodoro-User must identify the expected account",
-            request.id(),
         ));
     }
     if expected != Some(user.as_str()) {
-        return Err(failure(
+        return Err(RequestError(
             StatusCode::CONFLICT,
             "The signed-in account changed. Reload before retrying.",
-            request.id(),
         ));
     }
     Ok(user)
 }
 
-fn body<T: DeserializeOwned>(request: &Request) -> Result<T, Response> {
+fn body<T: DeserializeOwned>(request: &Request) -> Result<T, RequestError> {
     if request
         .header("content-type")
         .and_then(|v| v.split(';').next())
         .is_none_or(|v| !v.trim().eq_ignore_ascii_case("application/json"))
     {
-        return Err(failure(
+        return Err(RequestError(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Use application/json",
-            request.id(),
         ));
     }
     let content = request.content().map_or(&[][..], |b| b.as_ref());
     if content.len() > MAX_WORKSPACE_REQUEST_BYTES {
-        return Err(failure(
+        return Err(RequestError(
             StatusCode::PAYLOAD_TOO_LARGE,
             "The workspace exceeds the request size limit",
-            request.id(),
         ));
     }
-    serde_json::from_slice(content).map_err(|_| {
-        failure(
-            StatusCode::BAD_REQUEST,
-            "A valid JSON request is required",
-            request.id(),
-        )
-    })
+    serde_json::from_slice(content)
+        .map_err(|_| RequestError(StatusCode::BAD_REQUEST, "A valid JSON request is required"))
 }
 
 #[utoipa::path(get, path = "/api/session", responses((status = 200, body = SessionResponse), (status = 503, body = ErrorResponse), (status = 400, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
@@ -149,7 +147,7 @@ pub async fn session(request: Request) -> Json<SessionResponse> {
 pub async fn load_workspace(request: Request) -> laravel::Result<Response> {
     let user = match account(&request) {
         Ok(user) => user,
-        Err(response) => return Ok(response),
+        Err(error) => return Ok(error.response(&request)),
     };
     Ok(
         match workspaces::load(&db::default_connection()?, &user).await {
@@ -163,11 +161,11 @@ pub async fn load_workspace(request: Request) -> laravel::Result<Response> {
 pub async fn save_workspace(request: Request) -> laravel::Result<Response> {
     let user = match account(&request) {
         Ok(user) => user,
-        Err(response) => return Ok(response),
+        Err(error) => return Ok(error.response(&request)),
     };
     let input = match body::<SaveWorkspaceRequest>(&request) {
         Ok(input) => input,
-        Err(response) => return Ok(response),
+        Err(error) => return Ok(error.response(&request)),
     };
     let Ok(workspace) = ValidatedWorkspace::try_from(input.workspace) else {
         return Ok(failure(
@@ -195,11 +193,11 @@ pub async fn save_workspace(request: Request) -> laravel::Result<Response> {
 pub async fn import_workspace(request: Request) -> laravel::Result<Response> {
     let user = match account(&request) {
         Ok(user) => user,
-        Err(response) => return Ok(response),
+        Err(error) => return Ok(error.response(&request)),
     };
     let input = match body::<ImportWorkspaceRequest>(&request) {
         Ok(input) => input,
-        Err(response) => return Ok(response),
+        Err(error) => return Ok(error.response(&request)),
     };
     let Ok(workspace) = ValidatedWorkspace::try_from(input.workspace) else {
         return Ok(failure(
