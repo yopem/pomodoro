@@ -41,18 +41,20 @@ function printDeclaration(node: ts.Node) {
   }).trimEnd()
 }
 
-const schema = await openapiTS(new URL("../openapi.json", import.meta.url))
+const schema = await openapiTS(
+  new URL("../resources/js/lib/api/openapi.json", import.meta.url),
+)
 
 const result = ts.transform(schema, [declaredResponseHeaders])
 
 const source = `${result.transformed.map(printDeclaration).join("\n\n")}\n`
 
-const output = new URL("../src/schema.gen.ts", import.meta.url)
+const output = new URL("../resources/js/lib/api/schema.gen.ts", import.meta.url)
 
 result.dispose()
 
 await writeFile(output, source)
 
-execFileSync(process.execPath, ["fmt", fileURLToPath(output)], {
+execFileSync("vp", ["fmt", fileURLToPath(output)], {
   stdio: "inherit",
 })

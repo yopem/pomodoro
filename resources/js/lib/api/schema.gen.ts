@@ -171,7 +171,13 @@ export interface components {
       name: string
     }
     ProjectColor:
-      "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "gray"
+      | "red"
+      | "orange"
+      | "yellow"
+      | "green"
+      | "blue"
+      | "purple"
+      | "gray"
     SaveWorkspaceRequest: {
       expected_revision: number
       workspace: components["schemas"]["Workspace"]
