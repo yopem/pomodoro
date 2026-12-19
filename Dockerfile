@@ -15,7 +15,7 @@ RUN pnpm run build:ssr \
 
 FROM docker.io/library/rust:1.100.1-bookworm AS rust-build
 WORKDIR /app
-COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml build.rs ./
 COPY src ./src
 COPY database ./database
 FROM rust-build AS rust-local
