@@ -42,6 +42,7 @@ function printDeclaration(node: ts.Node) {
 }
 
 const spec = new URL("../resources/js/lib/api/openapi.json", import.meta.url)
+
 const contract = execFileSync("cargo", [
   "run",
   "--locked",
