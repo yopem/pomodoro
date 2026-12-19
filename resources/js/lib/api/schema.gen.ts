@@ -54,7 +54,7 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    get: operations["login"]
+    get: operations["create"]
     put?: never
     post?: never
     delete?: never
@@ -88,7 +88,7 @@ export interface paths {
     }
     get?: never
     put?: never
-    post: operations["logout"]
+    post: operations["destroy"]
     delete?: never
     options?: never
     head?: never
@@ -622,11 +622,9 @@ export interface operations {
       }
     }
   }
-  login: {
+  create: {
     parameters: {
-      query?: {
-        return_to?: string
-      }
+      query?: never
       header?: never
       path?: never
       cookie?: never
@@ -639,38 +637,17 @@ export interface operations {
         }
         content?: never
       }
-      400: {
+      404: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
-      }
-      429: {
-        headers: {
-          "Retry-After"?: number
-          "X-Request-ID"?: string
-        }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
       503: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
-      }
-      504: {
-        headers: {
-          "X-Request-ID"?: string
-        }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
     }
   }
@@ -693,38 +670,23 @@ export interface operations {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
-      429: {
-        headers: {
-          "Retry-After"?: number
-          "X-Request-ID"?: string
-        }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
-      }
-      503: {
+      403: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
-      504: {
+      502: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
     }
   }
-  logout: {
+  destroy: {
     parameters: {
       query?: never
       header: {
@@ -745,58 +707,25 @@ export interface operations {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
       401: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
       403: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
       409: {
         headers: {
           "X-Request-ID"?: string
         }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
-      }
-      429: {
-        headers: {
-          "Retry-After"?: number
-          "X-Request-ID"?: string
-        }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
-      }
-      503: {
-        headers: {
-          "X-Request-ID"?: string
-        }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
-      }
-      504: {
-        headers: {
-          "X-Request-ID"?: string
-        }
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"]
-        }
+        content?: never
       }
     }
   }
