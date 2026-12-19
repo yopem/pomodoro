@@ -1,14 +1,10 @@
 use std::collections::HashMap;
 
-use pomodoro_focus::{ValidatedWorkspace, Workspace};
-use sea_orm::{
-    ActiveModelTrait, DatabaseConnection, DatabaseTransaction, EntityTrait, QuerySelect, Set,
-    TransactionTrait,
-};
-use serde_json::Value as Json;
+use crate::focus::{ValidatedWorkspace, Workspace};
+use laravel::db::{self, Connection, Transaction};
 use sha2::{Digest, Sha256};
 
-use crate::DbError;
+use super::DbError;
 
 const MAX_REVISION: i64 = 9_007_199_254_740_991;
 const MAX_SAVE_ENVELOPE_BYTES: usize = 51;
@@ -21,47 +17,8 @@ pub struct StoredWorkspace {
     pub revision: i64,
 }
 
-mod workspace_entity {
-    use sea_orm::entity::prelude::*;
-
-    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
-    #[sea_orm(table_name = "focus_workspaces")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub user_id: String,
-        pub revision: i64,
-        #[sea_orm(column_type = "JsonBinary")]
-        pub workspace: Json,
-    }
-
-    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-    pub enum Relation {}
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-mod receipt_entity {
-    use sea_orm::entity::prelude::*;
-
-    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
-    #[sea_orm(table_name = "workspace_imports")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub user_id: String,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub import_id: String,
-        pub expected_revision: i64,
-        pub workspace_digest: String,
-    }
-
-    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
-    pub enum Relation {}
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-fn encode(workspace: &ValidatedWorkspace) -> Result<Json, DbError> {
-    serde_json::to_value(workspace).map_err(|_| DbError::InvalidData)
+fn encode(workspace: &ValidatedWorkspace) -> Result<String, DbError> {
+    serde_json::to_string(workspace).map_err(|_| DbError::InvalidData)
 }
 
 fn compact_save_size_bound(workspace: &ValidatedWorkspace) -> Result<usize, DbError> {
@@ -75,42 +32,40 @@ fn compact_save_size_bound(workspace: &ValidatedWorkspace) -> Result<usize, DbEr
     Ok(structural_bytes.saturating_add(MAX_SAVE_ENVELOPE_BYTES + MAX_BROWSER_TIMER_NUMBER_BYTES))
 }
 
-fn decode(value: Json) -> Result<ValidatedWorkspace, DbError> {
-    let workspace: Workspace = serde_json::from_value(value).map_err(|_| DbError::Database)?;
+fn decode(value: &str) -> Result<ValidatedWorkspace, DbError> {
+    let workspace: Workspace = serde_json::from_str(value).map_err(|_| DbError::Database)?;
     ValidatedWorkspace::try_from(workspace).map_err(|_| DbError::Database)
 }
 
-fn stored(row: workspace_entity::Model) -> Result<StoredWorkspace, DbError> {
-    let revision = row.revision;
-    if !(0..=MAX_REVISION).contains(&revision) {
-        return Err(DbError::Database);
-    }
-    Ok(StoredWorkspace {
-        workspace: decode(row.workspace)?,
-        revision,
-    })
-}
-
 async fn lock_workspace(
-    tx: &DatabaseTransaction,
+    tx: &mut Transaction<'_>,
     user_id: &str,
 ) -> Result<StoredWorkspace, DbError> {
     let default =
         ValidatedWorkspace::try_from(Workspace::default()).map_err(|_| DbError::InvalidData)?;
-    workspace_entity::Entity::insert(workspace_entity::ActiveModel {
-        user_id: Set(user_id.to_owned()),
-        revision: Set(0),
-        workspace: Set(encode(&default)?),
-    })
-    .on_conflict_do_nothing()
-    .exec(tx)
+    let workspace = encode(&default)?;
+    db::query!(
+        tx,
+        "INSERT INTO focus_workspaces (user_id, revision, workspace) VALUES ({user_id}, 0, {workspace}::text::jsonb) ON CONFLICT (user_id) DO NOTHING"
+    )
+    .insert()
     .await?;
-    let row = workspace_entity::Entity::find_by_id(user_id.to_owned())
-        .lock_exclusive()
-        .one(tx)
-        .await?
-        .ok_or(DbError::NotFound)?;
-    stored(row)
+    let row = db::query!(
+        tx,
+        "SELECT revision, workspace::text AS workspace FROM focus_workspaces WHERE user_id = {user_id} FOR UPDATE"
+    )
+    .select_one()
+    .await?
+    .ok_or(DbError::NotFound)?;
+    let revision: i64 = row.try_get("revision")?;
+    if !(0..=MAX_REVISION).contains(&revision) {
+        return Err(DbError::Database);
+    }
+    let workspace: String = row.try_get("workspace")?;
+    Ok(StoredWorkspace {
+        workspace: decode(&workspace)?,
+        revision,
+    })
 }
 
 fn next_revision(current: i64, expected: i64) -> Result<i64, DbError> {
@@ -127,26 +82,29 @@ fn next_revision(current: i64, expected: i64) -> Result<i64, DbError> {
 }
 
 async fn write_workspace(
-    tx: &DatabaseTransaction,
+    tx: &mut Transaction<'_>,
     user_id: &str,
     revision: i64,
     workspace: &ValidatedWorkspace,
 ) -> Result<(), DbError> {
-    workspace_entity::ActiveModel {
-        user_id: Set(user_id.to_owned()),
-        revision: Set(revision),
-        workspace: Set(encode(workspace)?),
-    }
-    .update(tx)
+    let workspace = encode(workspace)?;
+    let affected = db::query!(
+        tx,
+        "UPDATE focus_workspaces SET revision = {revision}, workspace = {workspace}::text::jsonb WHERE user_id = {user_id}"
+    )
+    .update()
     .await?;
+    if affected != 1 {
+        return Err(DbError::NotFound);
+    }
     Ok(())
 }
 
 #[tracing::instrument(skip_all, fields(operation = "workspace.load"))]
 
-pub async fn load(db: &DatabaseConnection, user_id: &str) -> Result<StoredWorkspace, DbError> {
-    let tx = db.begin().await?;
-    let result = lock_workspace(&tx, user_id).await?;
+pub async fn load(db: &Connection, user_id: &str) -> Result<StoredWorkspace, DbError> {
+    let mut tx = db.begin().await?;
+    let result = lock_workspace(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -154,13 +112,13 @@ pub async fn load(db: &DatabaseConnection, user_id: &str) -> Result<StoredWorksp
 #[tracing::instrument(skip_all, fields(operation = "workspace.save"))]
 
 pub async fn save(
-    db: &DatabaseConnection,
+    db: &Connection,
     user_id: &str,
     expected_revision: i64,
     workspace: ValidatedWorkspace,
 ) -> Result<StoredWorkspace, DbError> {
-    let tx = db.begin().await?;
-    let current = lock_workspace(&tx, user_id).await?;
+    let mut tx = db.begin().await?;
+    let current = lock_workspace(&mut tx, user_id).await?;
     let revision = next_revision(current.revision, expected_revision)?;
     let size_bound = compact_save_size_bound(&workspace)?;
     if size_bound > MAX_WORKSPACE_REQUEST_BYTES
@@ -168,7 +126,7 @@ pub async fn save(
     {
         return Err(DbError::WorkspaceTooLarge);
     }
-    write_workspace(&tx, user_id, revision, &workspace).await?;
+    write_workspace(&mut tx, user_id, revision, &workspace).await?;
     tx.commit().await?;
     Ok(StoredWorkspace {
         workspace,
@@ -231,24 +189,28 @@ fn merge(
 #[tracing::instrument(skip_all, fields(operation = "workspace.import"))]
 
 pub async fn r#import(
-    db: &DatabaseConnection,
+    db: &Connection,
     user_id: &str,
     expected_revision: i64,
     import_id: &str,
     workspace: ValidatedWorkspace,
 ) -> Result<StoredWorkspace, DbError> {
-    let tx = db.begin().await?;
-    let current = lock_workspace(&tx, user_id).await?;
+    let mut tx = db.begin().await?;
+    let current = lock_workspace(&mut tx, user_id).await?;
     let digest = format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(&workspace).map_err(|_| DbError::InvalidData)?)
     );
-    let receipt = receipt_entity::Entity::find_by_id((user_id.to_owned(), import_id.to_owned()))
-        .one(&tx)
-        .await?;
+    let receipt = db::query!(
+        tx,
+        "SELECT expected_revision, workspace_digest FROM workspace_imports WHERE user_id = {user_id} AND import_id = {import_id}"
+    )
+    .select_one()
+    .await?;
     if let Some(receipt) = receipt {
-        let previous_revision = receipt.expected_revision;
-        if previous_revision != expected_revision || receipt.workspace_digest != digest {
+        let previous_revision: i64 = receipt.try_get("expected_revision")?;
+        let previous_digest: String = receipt.try_get("workspace_digest")?;
+        if previous_revision != expected_revision || previous_digest != digest {
             return Err(DbError::Conflict);
         }
         tx.commit().await?;
@@ -259,14 +221,12 @@ pub async fn r#import(
     if compact_save_size_bound(&merged)? > MAX_WORKSPACE_REQUEST_BYTES {
         return Err(DbError::WorkspaceTooLarge);
     }
-    write_workspace(&tx, user_id, revision, &merged).await?;
-    receipt_entity::Entity::insert(receipt_entity::ActiveModel {
-        user_id: Set(user_id.to_owned()),
-        import_id: Set(import_id.to_owned()),
-        expected_revision: Set(expected_revision),
-        workspace_digest: Set(digest),
-    })
-    .exec(&tx)
+    write_workspace(&mut tx, user_id, revision, &merged).await?;
+    db::query!(
+        tx,
+        "INSERT INTO workspace_imports (user_id, import_id, expected_revision, workspace_digest) VALUES ({user_id}, {import_id}, {expected_revision}, {digest})"
+    )
+    .insert()
     .await?;
     tx.commit().await?;
     Ok(StoredWorkspace {
