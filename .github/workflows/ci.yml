@@ -2,47 +2,107 @@ name: CI
 
 on:
   push:
+    branches: [main, master, 0.x]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      RUSTUP_AUTO_INSTALL: "0"
-      CARGO_BUILD_JOBS: "2"
+  rust-audit:
+    name: Rust dependency audit
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Install cargo-audit
+        run:
+          cargo install cargo-audit --version 0.23.0 --locked
+          --no-default-features --root "$RUNNER_TEMP/cargo-audit"
+      - name: Audit dependencies
+        run: '"$RUNNER_TEMP/cargo-audit/bin/cargo-audit" audit'
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: laravel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      # Override .cargo/config.toml's shared local build-dir for rust-cache...
+      CARGO_BUILD_BUILD_DIR: "{workspace-root}/target"
+      DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - uses: Swatinem/rust-cache@v2
         with:
-          persist-credentials: false
-      - name: Install project Bun
-        run: |
-          npm install --prefix "$RUNNER_TEMP/pomodoro-tools" "$(node -p 'require("./package.json").packageManager')"
-          echo "$RUNNER_TEMP/pomodoro-tools/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Install pinned Rust
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.97.1 --profile minimal \
-            --component rustfmt --component clippy
-          rustup run 1.97.1 rustc --version
-      - name: Install workspace dependencies
-        run: bun install --frozen-lockfile
-      - name: Typecheck
-        run: bun run typecheck
+          cache-on-failure: true
+
       - name: Lint
-        shell: bash
-        run: |
-          set -euo pipefail
-          git ls-files -z -- '*.ts' '*.tsx' '*.js' '*.jsx' \
-            '*.mts' '*.cts' '*.mjs' '*.cjs' |
-            xargs -0 -r bun lint --no-script --type-aware \
-              --max-warnings=0 --no-ignore
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Format check
-        run: |
-          bun fmt --no-script --check
-          cargo fmt --all -- --check
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --test screens
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: voidzero-dev/setup-vp@v1.9.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: pnpm audit --audit-level high
+      - name: Typecheck
+        run: vp run types:check
+
+      - name: Lint and format
+        run: vp run check
+
+      - name: Check React source
+        run: vp run react:check
+
+      - name: Build browser and SSR assets
+        env:
+          PUBLIC_ORIGIN: https://pomodoro.example
+        run: vp run build:ssr
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check entrypoint syntax
+        run: bash -n docker-entrypoint.sh
+      - name: Build production image
+        run:
+          docker build --build-arg PUBLIC_ORIGIN=https://pomodoro.example
+          --target production -t pomodoro:ci .
