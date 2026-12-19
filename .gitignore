@@ -13,3 +13,9 @@ qa-artifacts/
 **/build/
 *.tsbuildinfo
 target/
+
+/bootstrap/ssr/
+/public/hot
+/storage/framework/
+/.vite/
+/public/sw.js
