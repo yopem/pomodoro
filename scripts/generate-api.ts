@@ -41,9 +41,18 @@ function printDeclaration(node: ts.Node) {
   }).trimEnd()
 }
 
-const schema = await openapiTS(
-  new URL("../resources/js/lib/api/openapi.json", import.meta.url),
-)
+const spec = new URL("../resources/js/lib/api/openapi.json", import.meta.url)
+const contract = execFileSync("cargo", [
+  "run",
+  "--locked",
+  "--quiet",
+  "--bin",
+  "export-openapi",
+])
+
+await writeFile(spec, contract)
+
+const schema = await openapiTS(spec)
 
 const result = ts.transform(schema, [declaredResponseHeaders])
 
