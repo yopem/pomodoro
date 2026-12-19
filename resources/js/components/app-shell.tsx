@@ -33,7 +33,8 @@ const navigationItems = [
 ] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = new URL(usePage().url, "http://localhost").pathname
+  const { url, props } = usePage()
+  const pathname = new URL(url, "http://localhost").pathname
   const routeId = pathname === "/" ? "/" : `${pathname.replace(/\/$/, "")}/`
   const fullscreen = useBrowserFullscreen()
   const compact = routeId === "/focus/" || (routeId === "/" && fullscreen)
@@ -86,7 +87,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Box>
             <HStack layout="actions" wrap={false}>
               <ThemeSwitcher key={snapshot.owner.generation} />
-              <AccountControls controller={controller} state={state} />
+              {props.authEnabled === true && (
+                <AccountControls controller={controller} state={state} />
+              )}
               <Box variant="appMobileNavigation">
                 <Menu>
                   <MenuTrigger
