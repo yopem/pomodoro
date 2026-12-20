@@ -73,7 +73,8 @@ export function TemplatesRoute() {
           (item) => item.id === action.id,
         )
 
-        if (!template) throw new Error("The template could not be found")
+        if (!template)
+          return { error: "The template could not be found", applied: null }
 
         if (action.kind === "edit") {
           setIsNew(false)

@@ -94,10 +94,14 @@ export function TaskForm({
       setError(null)
 
       try {
-        if (task && JSON.stringify(task) !== JSON.stringify(currentTask))
-          throw new Error(
+        if (task && JSON.stringify(task) !== JSON.stringify(currentTask)) {
+          setError(
             "This task changed while you were editing. Close and reopen it before saving.",
           )
+
+          return
+        }
+
         await saveTask(
           {
             expected: task,

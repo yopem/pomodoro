@@ -55,6 +55,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Test Git hooks
+        run: bash scripts/git-hooks.test.sh
+
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
@@ -105,4 +108,4 @@ jobs:
       - name: Build production image
         run:
           docker build --build-arg PUBLIC_ORIGIN=https://pomodoro.example
-          --target production -t pomodoro:ci .
+          --target production -t app:ci .

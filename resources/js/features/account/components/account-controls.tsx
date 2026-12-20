@@ -295,14 +295,16 @@ export function useAccountCommands(bound: BoundAccount) {
       setPending(true)
       setError(null)
 
-      try {
-        await bound.controller.sync({ owner: bound.owner })
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Sync failed")
-      } finally {
+      await (async () => {
+        try {
+          await bound.controller.sync({ owner: bound.owner })
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : "Sync failed")
+        }
+      })().finally(() => {
         inFlight.current = false
         setPending(false)
-      }
+      })
     }
 
     return { sync }
@@ -664,28 +666,30 @@ export function ImportContent({
     setPending(true)
     setError(null)
 
-    try {
-      await bound.controller.importGuest(plan, { owner: bound.owner })
-      setDialog((current) =>
-        current?.id === dialog.id && current.plan === plan
-          ? { ...current, open: false, completed: true }
-          : current,
-      )
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Import failed"
-      setError(message)
-
-      if (cause instanceof ImportPlanChangedError) {
+    await (async () => {
+      try {
+        await bound.controller.importGuest(plan, { owner: bound.owner })
         setDialog((current) =>
           current?.id === dialog.id && current.plan === plan
-            ? { ...current, plan: null, error: message }
+            ? { ...current, open: false, completed: true }
             : current,
         )
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "Import failed"
+        setError(message)
+
+        if (cause instanceof ImportPlanChangedError) {
+          setDialog((current) =>
+            current?.id === dialog.id && current.plan === plan
+              ? { ...current, plan: null, error: message }
+              : current,
+          )
+        }
       }
-    } finally {
+    })().finally(() => {
       inFlight.current = false
       setPending(false)
-    }
+    })
   })
 
   const guest = dialog.plan?.guest

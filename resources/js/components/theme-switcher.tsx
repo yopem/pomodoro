@@ -34,23 +34,25 @@ export function ThemeSwitcher() {
     focusAfterSave.current = document.activeElement === event.currentTarget
     setSaving(true)
 
-    try {
-      await updateSettings(
-        {
-          settings: {
-            ...settings,
-            theme: resolvedTheme === "dark" ? "light" : "dark",
+    await (async () => {
+      try {
+        await updateSettings(
+          {
+            settings: {
+              ...settings,
+              theme: resolvedTheme === "dark" ? "light" : "dark",
+            },
+            expected: settings,
           },
-          expected: settings,
-        },
-        { owner },
-      )
-    } catch {
-      // The workspace store publishes the save error in the app shell.
-      return
-    } finally {
+          { owner },
+        )
+      } catch {
+        // The workspace store publishes the save error in the app shell.
+        return
+      }
+    })().finally(() => {
       setSaving(false)
-    }
+    })
   })
 
   const [events] = useState(function createThemeEvents() {

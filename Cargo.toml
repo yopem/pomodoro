@@ -21,8 +21,12 @@ reqwest = { version = "^0.13", default-features = false, features = [
   "rustls-no-provider",
 ] }
 serde = { version = "^1.0.229", features = ["derive"] }
-serde_json = "^1.0.154"
+serde_json = "^1.0.157"
 sha2 = "^0.10.9"
 tokio = { version = "^1.54.1", features = ["time", "macros"] }
 tracing = "^0.1.44"
 utoipa = "^5.4.0"
+
+[patch.crates-io]
+# Remove this override after a release includes the RSA security update.
+openidconnect = { git = "https://github.com/ramosbugs/openidconnect-rs", rev = "b2ed575efc89cce89a7e6dfc8a51362d9fa98fd4" }

@@ -46,6 +46,32 @@ function validateBackupFile({ value }: { value: File | null }) {
   return value ? undefined : "Choose a backup file"
 }
 
+async function readBackupFile(file: File) {
+  if (file.size > maxBackupBytes)
+    throw new Error("Backup must be 10 MB or smaller")
+  const bytes = await file.arrayBuffer()
+  let text: string
+
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+  } catch {
+    throw new Error("Backup must be a UTF-8 JSON file")
+  }
+
+  let parsed: unknown
+
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error("Backup is not valid JSON")
+  }
+
+  if (!workspaceSchema.safeParse(parsed).success)
+    throw new Error("Backup does not contain a valid workspace")
+
+  return text
+}
+
 function selectIsSubmitting(formState: { isSubmitting: boolean }) {
   return formState.isSubmitting
 }
@@ -130,27 +156,7 @@ export function WorkspaceBackup({
         const observed = workspace
 
         try {
-          if (action.file.size > maxBackupBytes)
-            throw new Error("Backup must be 10 MB or smaller")
-          const bytes = await action.file.arrayBuffer()
-          let text: string
-
-          try {
-            text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-          } catch {
-            throw new Error("Backup must be a UTF-8 JSON file")
-          }
-
-          let parsed: unknown
-
-          try {
-            parsed = JSON.parse(text)
-          } catch {
-            throw new Error("Backup is not valid JSON")
-          }
-
-          if (!workspaceSchema.safeParse(parsed).success)
-            throw new Error("Backup does not contain a valid workspace")
+          const text = await readBackupFile(action.file)
 
           return {
             ...state,
@@ -181,9 +187,10 @@ export function WorkspaceBackup({
             workspace !== state.confirmation.observed ||
             identity !== state.confirmation.identity
           )
-            throw new Error(
-              "Workspace changed. Review it before restoring a backup.",
-            )
+            return {
+              ...state,
+              error: "Workspace changed. Review it before restoring a backup.",
+            }
           await importBackup(
             {
               text: state.confirmation.text,
@@ -265,9 +272,12 @@ export function WorkspaceBackup({
 
       try {
         await form.handleSubmit()
-      } finally {
+      } catch (cause) {
         submitting.current = false
+        throw cause
       }
+
+      submitting.current = false
     }
 
     function replace() {

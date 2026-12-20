@@ -43,10 +43,10 @@ export function FocusBrowserControls() {
           setError(
             "Full screen could not be changed. Check browser permissions.",
           )
-        } finally {
-          fullscreenPending = false
-          setPending(false)
         }
+
+        fullscreenPending = false
+        setPending(false)
       }
 
       function dismissFullscreen(event: KeyboardEvent) {

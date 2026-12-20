@@ -341,7 +341,7 @@ export function TaskList({ workspace }: { workspace: Workspace }) {
               next.timer.selected_task_id &&
               removedIds.has(next.timer.selected_task_id)
             ) {
-              throw new Error("Reset or finish the selected task timer first")
+              return "Reset or finish the selected task timer first"
             }
 
             next.tasks = next.tasks.filter((task) => !removedIds.has(task.id))

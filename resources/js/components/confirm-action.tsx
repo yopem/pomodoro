@@ -143,19 +143,21 @@ export function ConfirmationContent<T, Owner>({
       setPending(true)
       setError(null)
 
-      try {
-        await onConfirm(targetId, data, owner)
-        onOpenChange(false)
-      } catch (cause) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "The change could not be saved",
-        )
-      } finally {
+      await (async () => {
+        try {
+          await onConfirm(targetId, data, owner)
+          onOpenChange(false)
+        } catch (cause) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "The change could not be saved",
+          )
+        }
+      })().finally(() => {
         inFlight.current = false
         setPending(false)
-      }
+      })
     }
 
     return { confirm }
