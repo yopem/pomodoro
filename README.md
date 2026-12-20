@@ -1,9 +1,51 @@
-# Pomodoro
+# Yopem Pomodoro
 
-A Laravel for Rust 0.4.0 and Inertia React focus timer with tasks, projects, templates, and reports. Guest data stays
-in the browser. Signed-in users can sync data through PostgreSQL.
+Plan tasks, run timed focus sessions, and review your progress. Guest
+data stays in your browser. Signed-in users can sync across devices.
 
-## Local setup
+![Yopem Pomodoro preview](./preview.png)
+
+## Features
+
+### Focus and breaks
+
+Switch between focus sessions, short breaks, and long breaks. Pause or
+skip an interval when your schedule changes.
+
+### Projects and reports
+
+Group tasks by project, reuse templates, and review completed sessions
+in reports.
+
+## Tech Stack
+
+- **Backend**: Laravel for Rust 0.4
+- **Frontend**: Inertia.js v3, React, and TypeScript
+- **UI**: Yopem UI and StyleX
+- **Database**: PostgreSQL
+- **Authentication**: Optional Yopem Accounts sign-in via TinyAuth OIDC
+- **Build tools**: Cargo, Vite Plus, and pnpm
+
+## Prerequisites
+
+### For Local Development
+
+- Git and the Rust toolchain in `rust-toolchain.toml`
+- [Vite Plus](https://viteplus.dev/) and the Node.js and pnpm versions in `package.json`
+- A dedicated PostgreSQL database
+
+### For Docker Setup
+
+- Docker Engine with Docker Compose
+
+## Installation
+
+### Local Development Setup
+
+```sh
+git clone https://github.com/yopem/pomodoro.git
+cd pomodoro
+```
 
 Use Rust from `rust-toolchain.toml`, Node.js and pnpm from `package.json`, and
 an isolated PostgreSQL database. Run commands from the repository root.
@@ -27,17 +69,7 @@ pnpm run dev
 Open `http://127.0.0.1:8004`. `SERVER_HOST` and `SERVER_PORT` control the
 listener. Keep `APP_URL` and `PUBLIC_ORIGIN` equal to the browser origin.
 
-### Yopem Accounts
-
-`AUTH_MODE=off` or unset enables guest use. Do not expose a private instance
-with authentication off on an untrusted network. To require sign-in, set
-`AUTH_MODE=true`, register the exact `/auth/callback` URL with Yopem Accounts,
-and set `TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTID`,
-`TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTSECRET`, and `TINYAUTH_OIDC_REDIRECTURI`.
-Use HTTPS outside local development. The app uses TinyAuth OIDC and stores
-sessions in PostgreSQL. It does not import accounts from other issuers.
-
-## Local Docker Compose
+### Docker Setup
 
 Set `APP_ENV=local`, `APP_KEY`, and `LOCAL_POSTGRES_PASSWORD` in `.env`. Use a
 URL-safe database password. Compose sets the app database URL and binds the
@@ -55,7 +87,38 @@ Startup does not run migrations. `docker compose down` stops services and keeps
 the named database volume. Do not add `--volumes` unless data removal is
 approved.
 
-## Production
+## Environment Variables
+
+Use `.env.example` as a template. Keep `.env` out of Git. Set `APP_URL`
+to the browser origin, generate `APP_KEY` once, and check `DATABASE_URL`
+before you run migrations.
+
+### Sign in with Accounts
+
+`AUTH_MODE=off` or unset enables guest use. Do not expose a private instance
+with authentication off on an untrusted network. To require sign-in, set
+`AUTH_MODE=true`, register the exact `/auth/callback` URL with Yopem Accounts,
+and set `TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTID`,
+`TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTSECRET`, and `TINYAUTH_OIDC_REDIRECTURI`.
+Use HTTPS outside local development. The app uses TinyAuth OIDC and stores
+sessions in PostgreSQL. It does not import accounts from other issuers.
+
+## Usage
+
+Select **Add task**, enter a task, and choose it for your next session.
+Select **Start**. After the session, choose **Short break** or **Long break**.
+
+## Available Commands
+
+| Command | Purpose |
+| --- | --- |
+| `vp run dev` | Start local development servers. |
+| `vp run build:ssr` | Build browser and server assets. |
+| `vp run ssr` | Start the internal rendering server. |
+| `vp run check` | Check formatting and lint rules. |
+| `vp run types:check` | Check TypeScript types. |
+
+### Production
 
 Set `PUBLIC_ORIGIN` to the public HTTPS origin before the build.
 Build browser and SSR assets with `pnpm run build:ssr`. Run `pnpm run ssr`
@@ -69,7 +132,7 @@ migrations as a separate approved release step. Back up the target first.
 uses its local PostgreSQL service and is not a production database deployment.
 Review database hosting, secrets, TLS, backups, and network policy before use.
 
-## Checks
+### Checks
 
 Run `pnpm run types:check`, `pnpm exec vp fmt --check`, `pnpm exec vp lint`,
 `cargo fmt --all -- --check`, and
