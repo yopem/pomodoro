@@ -1,10 +1,15 @@
 import { nanoid } from "nanoid"
-import { z } from "zod"
 
 import type { JournalWorkspaceV1 } from "@/features/account/journal-workspace-v1"
 import type { Workspace } from "@/features/focus/schema"
 
 import { journalWorkspaceV1Schema } from "@/features/account/journal-workspace-v1"
+import {
+  objectWithKeys,
+  validRevision,
+  validHash,
+} from "@/features/account/sync-values"
+import { isString } from "@/lib/values"
 
 type SameWorkspace =
   (<T>() => T extends Workspace ? 1 : 2) extends <
@@ -15,64 +20,161 @@ type SameWorkspace =
 
 const sameWorkspace: SameWorkspace = true
 
-const hash = z.string().regex(/^[0-9a-f]{64}$/)
+export type JournalOriginal =
+  | {
+      kind: "save"
+      expectedRevision: number
+      baseHash: string
+      sentHash: string
+    }
+  | {
+      kind: "import"
+      importId: string
+      expectedRevision: number
+      guestJson: string
+      guestHash: string
+      originalLocalJson: string
+      originalLocalHash: string
+    }
 
-const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+export interface JournalResolution {
+  attemptId: string
+  source: "server" | "local"
+  expectedRevision: number
+  baseHash: string
+  sentHash: string
+  expectedLocalHash: string
+  ambiguousPredecessor: boolean
+}
 
-const originalSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("save"),
-    expectedRevision: revision,
-    baseHash: hash,
-    sentHash: hash,
-  }),
-  z.strictObject({
-    kind: z.literal("import"),
-    importId: z.string(),
-    expectedRevision: revision,
-    guestJson: z.string().max(20_000_000),
-    guestHash: hash,
-    originalLocalJson: z.string().max(20_000_000),
-    originalLocalHash: hash,
-  }),
-])
+export interface AccountJournal {
+  version: 1
+  accountId: string
+  operationId: string
+  token: string
+  original: JournalOriginal
+  resolution: JournalResolution | null
+}
 
-const resolutionSchema = z.strictObject({
-  attemptId: z.string(),
-  source: z.enum(["server", "local"]),
-  expectedRevision: revision,
-  baseHash: hash,
-  sentHash: hash,
-  expectedLocalHash: hash,
-  ambiguousPredecessor: z.boolean(),
-})
+function parseJournal(
+  value: IDBRequest<unknown>["result"],
+): AccountJournal | null {
+  if (
+    !objectWithKeys(value, [
+      "version",
+      "accountId",
+      "operationId",
+      "token",
+      "original",
+      "resolution",
+    ]) ||
+    value.version !== 1 ||
+    !isString(value.accountId) ||
+    !isString(value.operationId) ||
+    !isString(value.token)
+  )
+    return null
 
-const journalSchema = z
-  .strictObject({
-    version: z.literal(1),
-    accountId: z.string(),
-    operationId: z.string(),
-    token: z.string(),
-    original: originalSchema,
-    resolution: resolutionSchema.nullable(),
-  })
-  .refine((record) => {
-    const choice = record.resolution
+  const original = value.original
+  let parsedOriginal: JournalOriginal
 
-    return (
-      choice === null ||
-      (choice.expectedRevision >= record.original.expectedRevision &&
-        (choice.source === "server"
-          ? choice.sentHash === choice.baseHash
-          : choice.sentHash === choice.expectedLocalHash))
+  if (
+    objectWithKeys(original, [
+      "kind",
+      "expectedRevision",
+      "baseHash",
+      "sentHash",
+    ]) &&
+    original.kind === "save" &&
+    validRevision(original.expectedRevision) &&
+    validHash(original.baseHash) &&
+    validHash(original.sentHash)
+  ) {
+    parsedOriginal = {
+      kind: "save",
+      expectedRevision: original.expectedRevision,
+      baseHash: original.baseHash,
+      sentHash: original.sentHash,
+    }
+  } else if (
+    objectWithKeys(original, [
+      "kind",
+      "importId",
+      "expectedRevision",
+      "guestJson",
+      "guestHash",
+      "originalLocalJson",
+      "originalLocalHash",
+    ]) &&
+    original.kind === "import" &&
+    isString(original.importId) &&
+    validRevision(original.expectedRevision) &&
+    isString(original.guestJson) &&
+    original.guestJson.length <= 20_000_000 &&
+    validHash(original.guestHash) &&
+    isString(original.originalLocalJson) &&
+    original.originalLocalJson.length <= 20_000_000 &&
+    validHash(original.originalLocalHash)
+  ) {
+    parsedOriginal = {
+      kind: "import",
+      importId: original.importId,
+      expectedRevision: original.expectedRevision,
+      guestJson: original.guestJson,
+      guestHash: original.guestHash,
+      originalLocalJson: original.originalLocalJson,
+      originalLocalHash: original.originalLocalHash,
+    }
+  } else return null
+
+  const choice = value.resolution
+  let resolution: JournalResolution | null = null
+
+  if (choice !== null) {
+    if (
+      !objectWithKeys(choice, [
+        "attemptId",
+        "source",
+        "expectedRevision",
+        "baseHash",
+        "sentHash",
+        "expectedLocalHash",
+        "ambiguousPredecessor",
+      ]) ||
+      !isString(choice.attemptId) ||
+      (choice.source !== "server" && choice.source !== "local") ||
+      !validRevision(choice.expectedRevision) ||
+      !validHash(choice.baseHash) ||
+      !validHash(choice.sentHash) ||
+      !validHash(choice.expectedLocalHash) ||
+      (choice.ambiguousPredecessor !== true &&
+        choice.ambiguousPredecessor !== false) ||
+      choice.expectedRevision < parsedOriginal.expectedRevision ||
+      (choice.source === "server"
+        ? choice.sentHash !== choice.baseHash
+        : choice.sentHash !== choice.expectedLocalHash)
     )
-  })
+      return null
+    resolution = {
+      attemptId: choice.attemptId,
+      source: choice.source,
+      expectedRevision: choice.expectedRevision,
+      baseHash: choice.baseHash,
+      sentHash: choice.sentHash,
+      expectedLocalHash: choice.expectedLocalHash,
+      ambiguousPredecessor: choice.ambiguousPredecessor,
+    }
+  }
 
-export type JournalOriginal = z.infer<typeof originalSchema>
-
-export type JournalResolution = z.infer<typeof resolutionSchema>
-
-export type AccountJournal = z.infer<typeof journalSchema>
+  return {
+    version: 1,
+    accountId: value.accountId,
+    operationId: value.operationId,
+    token: value.token,
+    original: parsedOriginal,
+    resolution,
+  }
+}
 
 export class AccountJournalError extends Error {
   readonly kind: "unavailable" | "invalid" | "changed" | "busy"
@@ -99,11 +201,9 @@ function current(isCurrent: () => boolean) {
 }
 
 function accountId(value: string) {
-  const parsed = z.string().safeParse(value)
+  if (!isString(value)) throw new AccountJournalError("invalid")
 
-  if (!parsed.success) throw new AccountJournalError("invalid")
-
-  return parsed.data
+  return value
 }
 
 async function hashJournalJson(json: string) {
@@ -134,7 +234,7 @@ export async function decodeJournalWorkspace(input: {
   json: string
   hash: string
 }) {
-  if (input.json.length > 20_000_000 || !hash.safeParse(input.hash).success) {
+  if (input.json.length > 20_000_000 || !validHash(input.hash)) {
     throw new AccountJournalError("invalid")
   }
 
@@ -165,12 +265,12 @@ async function validateJournal(
   record: AccountJournal,
   isCurrent: () => boolean,
 ) {
-  const parsed = journalSchema.safeParse(record)
+  const parsed = parseJournal(record)
 
-  if (!parsed.success) throw new AccountJournalError("invalid")
+  if (!parsed) throw new AccountJournalError("invalid")
 
-  if (parsed.data.original.kind === "import") {
-    const original = parsed.data.original
+  if (parsed.original.kind === "import") {
+    const original = parsed.original
     await decodeJournalWorkspace({
       json: original.guestJson,
       hash: original.guestHash,
@@ -183,7 +283,7 @@ async function validateJournal(
     current(isCurrent)
   }
 
-  return parsed.data
+  return parsed
 }
 
 function openDatabase(isCurrent: () => boolean) {
@@ -352,13 +452,13 @@ function transact<T>(input: {
           let record: AccountJournal | null = null
 
           if (raw !== undefined) {
-            const parsed = journalSchema.safeParse(raw)
+            const parsed = parseJournal(raw)
 
-            if (!parsed.success || parsed.data.accountId !== input.accountId) {
+            if (!parsed || parsed.accountId !== input.accountId) {
               throw new AccountJournalError("invalid")
             }
 
-            record = parsed.data
+            record = parsed
           }
 
           result = input.apply(store, record)

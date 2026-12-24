@@ -1,8 +1,12 @@
-import { z } from "zod"
-
 import type { Workspace } from "@/features/focus/schema"
 
+import {
+  objectWithKeys,
+  validRevision,
+  validHash,
+} from "@/features/account/sync-values"
 import { workspaceSchema } from "@/features/focus/schema"
+import { isString } from "@/lib/values"
 
 export interface SyncStamp {
   revision: number
@@ -17,17 +21,31 @@ export interface StoredSyncState {
 
 export const ACCOUNT_MARKER_KEY = "pomodoro:account-marker:v1"
 
-const userIdSchema = z.string()
+function parseStamp<Value>(value: Value): SyncStamp {
+  if (
+    !objectWithKeys(value, ["revision", "hash"]) ||
+    !validRevision(value.revision) ||
+    !validHash(value.hash)
+  )
+    throw new Error("Invalid sync stamp")
 
-const hashSchema = z.string().regex(/^[0-9a-f]{64}$/)
+  return { revision: value.revision, hash: value.hash }
+}
 
-const stampSchema = z.strictObject({
-  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  hash: hashSchema,
-})
+function parseHash(value: string) {
+  if (!validHash(value)) throw new Error("Invalid hash")
+
+  return value
+}
+
+function requireUserId(value: string) {
+  if (!isString(value)) throw new Error("Invalid user ID")
+
+  return value
+}
 
 function stampKey(userId: string) {
-  return `pomodoro:sync:v1:${encodeURIComponent(userIdSchema.parse(userId))}`
+  return `pomodoro:sync:v1:${encodeURIComponent(requireUserId(userId))}`
 }
 
 function readStamp(key: string) {
@@ -36,11 +54,7 @@ function readStamp(key: string) {
   if (value === null) return { stamp: null, invalid: false }
 
   try {
-    const result = stampSchema.safeParse(JSON.parse(value))
-
-    return result.success
-      ? { stamp: result.data, invalid: false }
-      : { stamp: null, invalid: true }
+    return { stamp: parseStamp(JSON.parse(value)), invalid: false }
   } catch {
     return { stamp: null, invalid: true }
   }
@@ -74,8 +88,8 @@ export async function acknowledgeWorkspace(
   resolution?: { expected: SyncStamp },
 ) {
   const key = stampKey(userId)
-  const incoming = stampSchema.parse(stamp)
-  const expected = resolution ? stampSchema.parse(resolution.expected) : null
+  const incoming = parseStamp(stamp)
+  const expected = resolution ? parseStamp(resolution.expected) : null
 
   if (!navigator.locks) throw new Error("Web Locks are unavailable")
 
@@ -109,9 +123,7 @@ export function importedGuestHash(userId: string) {
     `${stampKey(userId)}:imported-guest`,
   )
 
-  const result = hashSchema.safeParse(value)
-
-  return result.success ? result.data : null
+  return validHash(value) ? value : null
 }
 
 export async function forgetGuestImport(
@@ -120,7 +132,7 @@ export async function forgetGuestImport(
   isCurrent: () => boolean,
 ) {
   const key = stampKey(userId)
-  const digest = hashSchema.parse(hash)
+  const digest = parseHash(hash)
 
   if (!navigator.locks) throw new Error("Web Locks are unavailable")
 
@@ -138,7 +150,7 @@ export async function rememberGuestImport(
   isCurrent: () => boolean,
 ) {
   const key = stampKey(userId)
-  const digest = hashSchema.parse(hash)
+  const digest = parseHash(hash)
 
   if (!navigator.locks) throw new Error("Web Locks are unavailable")
 

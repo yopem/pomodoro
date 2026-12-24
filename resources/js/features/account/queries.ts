@@ -1,42 +1,67 @@
 import { mutationOptions, queryOptions } from "@tanstack/react-query"
-import { z } from "zod"
 
 import type { Workspace } from "@/features/focus/schema"
 
+import { objectWithKeys, validRevision } from "@/features/account/sync-values"
 import { workspaceSchema } from "@/features/focus/schema"
 import { createBrowserApiClient } from "@/lib/api/client"
+import { isString } from "@/lib/values"
 
-const revisionSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
+export interface AccountUser {
+  id: string
+  name: string | null
+}
 
-const sessionSchema = z.strictObject({
-  user: z
-    .strictObject({
-      id: z.string(),
-      name: z
-        .string()
-        .max(500)
-        .refine((value) => value.isWellFormed() && !value.includes("\0"))
-        .nullable(),
-    })
-    .nullable(),
-})
+export interface AccountWorkspace {
+  user_id: string
+  workspace: Workspace
+  revision: number
+}
 
-const workspaceResponseSchema = z.strictObject({
-  user_id: z.string(),
-  workspace: workspaceSchema,
-  revision: revisionSchema,
-})
+function parseString(value: ApiResult["data"]): string {
+  if (!isString(value)) throw new Error("Invalid string")
 
-export type AccountUser = NonNullable<z.infer<typeof sessionSchema>["user"]>
+  return value
+}
 
-export type AccountWorkspace = z.infer<typeof workspaceResponseSchema>
+function parseRevision(value: ApiResult["data"]): number {
+  if (!validRevision(value)) throw new Error("Invalid revision")
 
-const responseTextSchema = z.string()
+  return value
+}
 
-const errorSchema = z.strictObject({
-  error: z.string(),
-  request_id: z.string().nullable(),
-})
+function parseSession(value: ApiResult["data"]) {
+  if (!objectWithKeys(value, ["user"])) throw new Error("Invalid session")
+
+  if (value.user === null) return { user: null }
+  const user = value.user
+
+  if (
+    !objectWithKeys(user, ["id", "name"]) ||
+    !isString(user.id) ||
+    !(
+      user.name === null ||
+      (isString(user.name) &&
+        user.name.length <= 500 &&
+        user.name.isWellFormed() &&
+        !user.name.includes("\0"))
+    )
+  )
+    throw new Error("Invalid session")
+
+  return { user: { id: user.id, name: user.name } }
+}
+
+function parseWorkspaceResponse(value: ApiResult["data"]): AccountWorkspace {
+  if (!objectWithKeys(value, ["user_id", "workspace", "revision"]))
+    throw new Error("Invalid workspace response")
+
+  return {
+    user_id: parseString(value.user_id),
+    workspace: workspaceSchema.parse(value.workspace),
+    revision: parseRevision(value.revision),
+  }
+}
 
 interface SaveWorkspaceInput {
   beforeSend: () => void
@@ -72,25 +97,27 @@ export class AccountApiError extends Error {
 function responseData(result: ApiResult) {
   if (!result.response.ok) {
     let error = result.error
-    const text = responseTextSchema.safeParse(error)
 
-    if (text.success) {
+    if (isString(error)) {
       try {
-        error = JSON.parse(text.data)
+        error = JSON.parse(error)
       } catch {
         error = undefined
       }
     }
 
-    const parsed = errorSchema.safeParse(error)
-    throw new AccountApiError(
-      result.response.status,
-      parsed.success ? (parsed.data.request_id ?? undefined) : undefined,
-    )
+    const requestId =
+      objectWithKeys(error, ["error", "request_id"]) &&
+      isString(error.error) &&
+      (error.request_id === null || isString(error.request_id))
+        ? (error.request_id ?? undefined)
+        : undefined
+
+    throw new AccountApiError(result.response.status, requestId)
   }
 
   try {
-    const data: unknown = JSON.parse(responseTextSchema.parse(result.data))
+    const data: unknown = JSON.parse(parseString(result.data))
 
     return data
   } catch {
@@ -98,14 +125,17 @@ function responseData(result: ApiResult) {
   }
 }
 
-function validatedResponse<T>(schema: z.ZodType<T>, result: ApiResult) {
-  const parsed = schema.safeParse(responseData(result))
+function validatedResponse<T>(
+  parse: (value: ApiResult["data"]) => T,
+  result: ApiResult,
+) {
+  const data = responseData(result)
 
-  if (!parsed.success) {
+  try {
+    return parse(data)
+  } catch {
     throw new AccountApiError(result.response.status)
   }
-
-  return parsed.data
 }
 
 function workspaceRequestBody<
@@ -119,7 +149,7 @@ function workspaceRequestBody<
 }
 
 function workspaceResponse(result: ApiResult, userId: string) {
-  const data = validatedResponse(workspaceResponseSchema, result)
+  const data = validatedResponse(parseWorkspaceResponse, result)
 
   if (data.user_id !== userId) {
     throw new AccountApiError(result.response.status)
@@ -154,7 +184,7 @@ export function sessionQueryOptions() {
           parseAs: "text",
         })
 
-        return validatedResponse(sessionSchema, result)
+        return validatedResponse(parseSession, result)
       }, signal),
     retry: false,
     staleTime: 0,
@@ -168,7 +198,7 @@ export function workspaceQueryOptions(userId: string) {
     networkMode: "always",
     queryFn: ({ signal }) =>
       accountRequest(async () => {
-        const owner = z.string().parse(userId)
+        const owner = parseString(userId)
 
         const result = await createBrowserApiClient().GET("/api/workspace", {
           params: { header: { "X-Pomodoro-User": owner } },
@@ -190,11 +220,11 @@ export function saveWorkspaceMutationOptions() {
     networkMode: "always",
     gcTime: 0,
     mutationFn: (input: SaveWorkspaceInput) => {
-      const owner = z.string().parse(input.userId)
+      const owner = parseString(input.userId)
 
       const body = workspaceRequestBody({
         workspace: workspaceSchema.parse(input.workspace),
-        expected_revision: revisionSchema.parse(input.expected_revision),
+        expected_revision: parseRevision(input.expected_revision),
       })
 
       input.beforeSend()
@@ -219,12 +249,12 @@ export function importGuestMutationOptions() {
     networkMode: "always",
     gcTime: 0,
     mutationFn: (input: ImportGuestInput) => {
-      const owner = z.string().parse(input.userId)
+      const owner = parseString(input.userId)
 
       const body = workspaceRequestBody({
         workspace: workspaceSchema.parse(input.workspace),
-        expected_revision: revisionSchema.parse(input.expected_revision),
-        import_id: z.string().parse(input.import_id),
+        expected_revision: parseRevision(input.expected_revision),
+        import_id: parseString(input.import_id),
       })
 
       input.beforeSend()
@@ -252,7 +282,7 @@ export function logoutMutationOptions() {
     networkMode: "always",
     gcTime: 0,
     mutationFn: (input: { userId: string; beforeSend: () => void }) => {
-      const owner = z.string().parse(input.userId)
+      const owner = parseString(input.userId)
       input.beforeSend()
 
       return accountRequest(async () => {
