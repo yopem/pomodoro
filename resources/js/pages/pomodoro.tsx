@@ -6,14 +6,12 @@ import { Head, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Component, useState, type ReactNode } from "react"
-import { z } from "zod"
 
 import { AppShell } from "@/components/app-shell"
 import { RouteError, RouteNotFound } from "@/components/route-feedback"
 import { ToastProvider } from "@/components/ui/toast"
 import { useFocusSnapshot } from "@/features/focus/store"
 import { formatTimerClock, timerPhaseLabels } from "@/features/timer/countdown"
-import { publicConfig } from "@/lib/env"
 import { FocusRoute } from "@/screens/focus"
 import { LoginRoute } from "@/screens/login"
 import { ProjectsRoute } from "@/screens/projects"
@@ -76,6 +74,11 @@ export function usePageTitle(route: keyof typeof screens | null) {
   return `${paused ? "Paused · " : ""}${formatTimerClock(timer, nowMs)} · ${timerPhaseLabels[timer.phase]} - Pomodoro`
 }
 
+interface PomodoroProps extends Record<string, unknown> {
+  canonicalUrl?: string | null
+  cspNonce?: string | null
+}
+
 export function PageMetadata({
   route,
   nonce,
@@ -84,12 +87,9 @@ export function PageMetadata({
   nonce: string | undefined
 }) {
   const title = usePageTitle(route)
-  const { props } = usePage()
+  const { props } = usePage<PomodoroProps>()
 
-  const canonical =
-    route === "/" && props.indexable === true && publicConfig.publicOrigin
-      ? new URL("/", publicConfig.publicOrigin).href
-      : undefined
+  const canonical = props.canonicalUrl
 
   const description = route
     ? descriptions[route]
@@ -153,7 +153,7 @@ export function PageMetadata({
 }
 
 export function Pomodoro() {
-  const { url, props } = usePage()
+  const { url, props } = usePage<PomodoroProps>()
 
   const pathname =
     new URL(url, "http://localhost").pathname.replace(/\/$/, "") || "/"
@@ -166,9 +166,7 @@ export function Pomodoro() {
 
   const { settings, timer } = workspace
 
-  const [nonce] = useState(
-    () => z.string().nullish().parse(props.cspNonce) ?? undefined,
-  )
+  const [nonce] = useState(() => props.cspNonce ?? undefined)
 
   const route = isScreen(pathname) ? pathname : null
   const Screen = route ? screens[route] : null

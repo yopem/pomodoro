@@ -67,7 +67,7 @@ pnpm run dev
 ```
 
 Open `http://127.0.0.1:8004`. `SERVER_HOST` and `SERVER_PORT` control the
-listener. Keep `APP_URL` and `PUBLIC_ORIGIN` equal to the browser origin.
+listener. Keep `APP_URL` equal to the browser origin.
 
 ### Docker Setup
 
@@ -120,11 +120,11 @@ Select **Start**. After the session, choose **Short break** or **Long break**.
 
 ### Production
 
-Set `PUBLIC_ORIGIN` to the public HTTPS origin before the build.
+Set `APP_URL` to the public HTTPS origin at runtime.
 Build browser and SSR assets with `pnpm run build:ssr`. Run `pnpm run ssr`
 alongside the root `pomodoro` binary. The container starts both processes and
 uses port `13714` for SSR; it does not expose that port. Set the public HTTPS
-`APP_URL` and `PUBLIC_ORIGIN`, `APP_ENV=production`, and server secrets. Put a
+`APP_URL`, `APP_ENV=production`, and server secrets. Put a
 reverse proxy in front of the app and trust only known proxies. Apply database
 migrations as a separate approved release step. Back up the target first.
 

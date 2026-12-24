@@ -15,7 +15,8 @@ async fn guest_screens_render_pomodoro(app: Application) {
             .await
             .assert_ok()
             .assert_inertia()
-            .component("pomodoro");
+            .component("pomodoro")
+            .equals("canonicalUrl", serde_json::Value::Null);
     }
 }
 
@@ -47,5 +48,6 @@ async fn protected_screens_require_login(app: Application) {
         .await
         .assert_ok()
         .assert_inertia()
-        .component("pomodoro");
+        .component("pomodoro")
+        .equals("canonicalUrl", serde_json::Value::Null);
 }

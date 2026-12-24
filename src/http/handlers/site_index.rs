@@ -4,7 +4,9 @@ use crate::config::{accounts::Accounts, public_url};
 
 pub fn public_site() -> bool {
     let config = laravel::config();
-    config.app.env.is_production() && !config.section::<Accounts>().enabled()
+    config.app.env.is_production()
+        && crate::config::is_public_origin(&config.app.url)
+        && !config.section::<Accounts>().enabled()
 }
 
 pub async fn robots() -> impl IntoResponse {

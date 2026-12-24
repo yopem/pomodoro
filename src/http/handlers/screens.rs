@@ -5,9 +5,11 @@ pub async fn show(request: Request) -> Page {
     let enabled = laravel::config()
         .section::<crate::config::accounts::Accounts>()
         .enabled();
+    let canonical_url = (request.path() == "/" && super::site_index::public_site())
+        .then(|| crate::config::public_url("/"));
     let page = inertia::render(
         "pomodoro",
-        props! { cspNonce => laravel::view::csp_nonce(), authEnabled => enabled, indexable => super::site_index::public_site() },
+        props! { cspNonce => laravel::view::csp_nonce(), authEnabled => enabled, canonicalUrl => canonical_url },
     );
     if enabled && request.path() != "/auth/login" {
         page.without_ssr()

@@ -4,7 +4,7 @@ import { registerSW } from "virtual:pwa-register"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { HStack } from "@/components/ui/hstack"
-import { publicConfig } from "@/lib/env"
+import { isProduction } from "@/lib/env"
 
 interface UpdateSnapshot {
   available: boolean
@@ -30,11 +30,7 @@ function notify(next: typeof initial) {
 function subscribe(listener: () => void) {
   listeners.add(listener)
 
-  if (
-    !registered &&
-    publicConfig.isProduction &&
-    "serviceWorker" in navigator
-  ) {
+  if (!registered && isProduction && "serviceWorker" in navigator) {
     registered = true
     updateWorker = registerSW({
       immediate: false,

@@ -95,8 +95,6 @@ jobs:
         run: vp run react:check
 
       - name: Build browser and SSR assets
-        env:
-          PUBLIC_ORIGIN: https://pomodoro.example
         run: vp run build:ssr
   docker:
     name: Docker
@@ -106,6 +104,4 @@ jobs:
       - name: Check entrypoint syntax
         run: bash -n docker-entrypoint.sh
       - name: Build production image
-        run:
-          docker build --build-arg PUBLIC_ORIGIN=https://pomodoro.example
-          --target production -t app:ci .
+        run: docker build --target production -t app:ci .
