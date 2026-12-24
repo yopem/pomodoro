@@ -8,7 +8,8 @@ import { clsx } from "clsx"
 
 import type { StyleXComponentProps, StyleXProps } from "@/lib/stylex"
 
-import { isCallback, isNumber, isString, stylexProps } from "@/lib/stylex"
+import { isCallback, stylexProps } from "@/lib/stylex"
+import { isNumber, isString } from "@/lib/values"
 import { tokens } from "@/styles/tokens.stylex"
 
 const styles = stylex.create({

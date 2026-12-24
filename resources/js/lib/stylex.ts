@@ -26,16 +26,6 @@ type CallbackOf<Value> = Value extends (
   ? (...args: Arguments) => Result
   : never
 
-export function isString<Value>(value: Value): value is Extract<Value, string> {
-  // oxlint-disable-next-line quality/no-runtime-typeof -- SAFETY: primitive string check preserves the component's string-or-callback prop contract.
-  return typeof value === "string"
-}
-
-export function isNumber<Value>(value: Value): value is Extract<Value, number> {
-  // oxlint-disable-next-line quality/no-runtime-typeof -- SAFETY: primitive number check preserves the input size contract.
-  return typeof value === "number"
-}
-
 export function isCallback<Value>(
   value: Value,
 ): value is Value & CallbackOf<Value> {

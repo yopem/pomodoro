@@ -15,12 +15,8 @@ import {
 
 import type { StyleXComponentProps } from "@/lib/stylex"
 
-import {
-  isCallback,
-  isString,
-  mergeStylexProps,
-  stylexProps,
-} from "@/lib/stylex"
+import { isCallback, mergeStylexProps, stylexProps } from "@/lib/stylex"
+import { isString } from "@/lib/values"
 import { themeMarker, tokens } from "@/styles/tokens.stylex"
 
 export const selectSlotStyles = stylex.create({

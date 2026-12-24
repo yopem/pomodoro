@@ -8,7 +8,8 @@ import * as stylex from "@stylexjs/stylex"
 
 import type { StyleXComponentProps, StyleXProps } from "@/lib/stylex"
 
-import { isString, stylexProps } from "@/lib/stylex"
+import { stylexProps } from "@/lib/stylex"
+import { isString } from "@/lib/values"
 import { tokens } from "@/styles/tokens.stylex"
 
 const styles = stylex.create({
