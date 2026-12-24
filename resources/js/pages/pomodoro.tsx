@@ -173,11 +173,7 @@ export function Pomodoro() {
         theme={settings.theme}
         ready={hydrated}
         mirrorPreference={error === null}
-        forcedTheme={
-          settings.dark_while_running && timer.deadline_ms !== null
-            ? "dark"
-            : undefined
-        }
+        forcedDarkUntil={settings.dark_while_running ? timer.deadline_ms : null}
       >
         <QueryClientProvider client={queryClient}>
           <ToastProvider>

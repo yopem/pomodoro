@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react"
 
+import * as stylex from "@stylexjs/stylex"
 import {
   createContext,
   useContext,
@@ -11,13 +12,12 @@ import {
 } from "react"
 
 import { useEventCallback } from "@/hooks/use-event-callback"
+import { themeMarker } from "@/styles/tokens.stylex"
 import {
   MEDIA_QUERY,
   type ResolvedTheme,
   STORAGE_KEY,
   type Theme,
-  type ThemeConfig,
-  themeConfig,
 } from "@/themes/theme"
 
 function subscribeToSystemTheme(callback: () => void) {
@@ -57,9 +57,8 @@ export interface ThemeProviderProps {
   children: ReactNode
   defaultTheme?: Theme
   storageKey?: string
-  themes?: ThemeConfig
   theme?: Theme
-  forcedTheme?: ResolvedTheme
+  forcedDarkUntil?: number | null
   ready?: boolean
   mirrorPreference?: boolean
   onThemeChange?: (theme: Theme) => void
@@ -69,9 +68,8 @@ export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = STORAGE_KEY,
-  themes = themeConfig,
   theme: controlledTheme,
-  forcedTheme,
+  forcedDarkUntil,
   ready: controlledReady = true,
   mirrorPreference = true,
   onThemeChange,
@@ -109,7 +107,7 @@ export function ThemeProvider({
   )
 
   const resolvedTheme =
-    forcedTheme ?? (theme === "system" ? systemTheme : theme)
+    forcedDarkUntil != null ? "dark" : theme === "system" ? systemTheme : theme
 
   useLayoutEffect(() => {
     if (controlledTheme === undefined || !controlledReady || !mirrorPreference)
@@ -117,22 +115,33 @@ export function ThemeProvider({
 
     try {
       localStorage.setItem(storageKey, controlledTheme)
+
+      const deadlineKey = `${storageKey}-dark-until`
+
+      if (forcedDarkUntil == null) localStorage.removeItem(deadlineKey)
+      else localStorage.setItem(deadlineKey, String(forcedDarkUntil))
     } catch {
       return
     }
-  }, [controlledTheme, controlledReady, mirrorPreference, storageKey])
+  }, [
+    controlledTheme,
+    controlledReady,
+    mirrorPreference,
+    storageKey,
+    forcedDarkUntil,
+  ])
 
   useLayoutEffect(() => {
     if (!ready) return
 
     const root = document.documentElement
 
-    root.classList.remove(...themes.classes.light, ...themes.classes.dark)
-    root.classList.add(...themes.classes[resolvedTheme])
-    root.dataset.theme = resolvedTheme
+    const marker = stylex.props(themeMarker).className
 
-    return () => root.classList.remove(...themes.classes[resolvedTheme])
-  }, [ready, resolvedTheme, themes])
+    if (marker) root.classList.add(marker)
+
+    root.dataset.theme = resolvedTheme
+  }, [ready, resolvedTheme])
 
   const setTheme = useEventCallback((nextTheme: Theme) => {
     if (controlledTheme !== undefined) {
