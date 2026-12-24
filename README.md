@@ -125,8 +125,12 @@ Build browser and SSR assets with `pnpm run build:ssr`. Run `pnpm run ssr`
 alongside the root `pomodoro` binary. The container starts both processes and
 uses port `13714` for SSR; it does not expose that port. Set the public HTTPS
 `APP_URL`, `APP_ENV=production`, and server secrets. Put a
-reverse proxy in front of the app and trust only known proxies. Apply database
-migrations as a separate approved release step. Back up the target first.
+reverse proxy in front of the app and trust only known proxies. Back up the
+target database before deployment. The production container applies pending
+migrations before it starts the app. If a migration fails, the container stops.
+The image build does not connect to the database. For a release with more than
+one replica, start one container first. Start the other replicas after the first
+container is ready.
 
 `compose.production.yaml` overrides the local Compose configuration; it still
 uses its local PostgreSQL service and is not a production database deployment.

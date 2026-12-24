@@ -101,7 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check entrypoint syntax
-        run: bash -n docker-entrypoint.sh
+      - name: Test entrypoint
+        run: bash tests/docker-entrypoint.sh
       - name: Build production image
         run: docker build --target production -t app:ci .

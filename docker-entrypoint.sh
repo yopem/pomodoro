@@ -10,6 +10,9 @@ if [[ -z ${APP_KEY:-} ]]; then
     printf '%s\n' 'Set APP_KEY before starting Pomodoro.' >&2
     exit 1
 fi
+if [[ ${APP_ENV:-production} == production ]]; then
+    pomodoro migrate --force
+fi
 node bootstrap/ssr/app.js &
 ssr_pid=$!
 pomodoro &
