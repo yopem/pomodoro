@@ -8,7 +8,6 @@ import {
   UserRoundIcon,
 } from "lucide-react"
 import { useRef, useState } from "react"
-import { z } from "zod"
 
 import type {
   AccountController,
@@ -60,29 +59,21 @@ interface BoundAccount {
   owner: WorkspaceOwner
 }
 
-const conflictTargetSchema = z.strictObject({
-  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  request: z
-    .strictObject({
-      operationId: z.string(),
-      token: z.string(),
-      kind: z.enum(["save", "import"]),
-      phase: z.enum(["original", "resolution"]),
-    })
-    .nullable(),
-})
+interface ConflictTarget {
+  revision: number
+  request: PendingAccountRequest | null
+  workspace: Workspace
+}
 
 async function resolveServer(
-  id: string,
-  workspace: Workspace,
+  _id: string,
+  target: ConflictTarget,
   bound: BoundAccount,
 ) {
-  const target = conflictTargetSchema.parse(JSON.parse(id))
-
   await bound.controller.resolve(
     {
       source: "server",
-      expected: workspace,
+      expected: target.workspace,
       expectedRevision: target.revision,
       request: target.request,
     },
@@ -91,16 +82,14 @@ async function resolveServer(
 }
 
 async function resolveLocal(
-  id: string,
-  workspace: Workspace,
+  _id: string,
+  target: ConflictTarget,
   bound: BoundAccount,
 ) {
-  const target = conflictTargetSchema.parse(JSON.parse(id))
-
   await bound.controller.resolve(
     {
       source: "local",
-      expected: workspace,
+      expected: target.workspace,
       expectedRevision: target.revision,
       request: target.request,
     },
@@ -470,18 +459,10 @@ export function AccountFeedback({
   )
 }
 
-export function AccountConflict({
-  revision,
-  workspace,
-  request,
-  bound,
-}: {
-  revision: number
-  workspace: Workspace
-  request: PendingAccountRequest | null
-  bound: BoundAccount
-}) {
-  const targetId = JSON.stringify({ revision, request })
+export function AccountConflict(
+  target: ConflictTarget & { bound: BoundAccount },
+) {
+  const { revision, request, bound } = target
 
   return (
     <Stack spacing="compact">
@@ -507,8 +488,8 @@ export function AccountConflict({
               ? "This replaces local work with the account version and resolves or cancels the unfinished import. It does not prove the import succeeded. Export a backup first."
               : "This replaces the local workspace with the account version. Export a backup first."
           }
-          targetId={targetId}
-          data={workspace}
+          targetId={String(revision)}
+          data={target}
           owner={bound}
           onConfirm={resolveServer}
         >
@@ -521,8 +502,8 @@ export function AccountConflict({
               ? "This replaces the account workspace with local work and resolves or cancels the unfinished import. It does not prove the import succeeded. Export a backup first."
               : "This replaces the account workspace with this device's local version. Export a backup first."
           }
-          targetId={targetId}
-          data={workspace}
+          targetId={String(revision)}
+          data={target}
           owner={bound}
           onConfirm={resolveLocal}
         >
