@@ -42,12 +42,26 @@ fn accounts() -> Application {
 }
 
 #[laravel::test(app = accounts)]
-async fn protected_screens_require_login(app: Application) {
-    app.get("/projects").await.assert_redirect_to("/auth/login");
-    app.get("/auth/login")
+async fn guests_can_use_pomodoro_with_accounts_enabled(app: Application) {
+    for path in [
+        "/",
+        "/focus",
+        "/projects",
+        "/templates",
+        "/settings",
+        "/reports?period=week",
+        "/auth/login",
+    ] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component("pomodoro")
+            .equals("authEnabled", true);
+    }
+    app.get("/api/session")
         .await
         .assert_ok()
-        .assert_inertia()
-        .component("pomodoro")
-        .equals("canonicalUrl", serde_json::Value::Null);
+        .assert_json_path("user", serde_json::Value::Null);
+    app.get("/api/workspace").await.assert_unauthorized();
 }

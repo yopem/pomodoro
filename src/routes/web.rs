@@ -1,5 +1,5 @@
 use crate::http::handlers::screens;
-use crate::http::{self, handlers::session, middleware::require_account};
+use crate::http::{self, handlers::session};
 use crate::models::workspaces::MAX_WORKSPACE_REQUEST_BYTES;
 use laravel::{
     http::middleware::{LimitBody, Throttle},
@@ -15,7 +15,7 @@ pub fn routes(route: &mut Router) {
         "/projects",
         "/templates",
     ] {
-        route.get(path, screens::show).middleware(require_account);
+        route.get(path, screens::show);
     }
     route.get("/auth/login", screens::show);
     route

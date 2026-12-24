@@ -7,15 +7,10 @@ pub async fn show(request: Request) -> Page {
         .enabled();
     let canonical_url = (request.path() == "/" && super::site_index::public_site())
         .then(|| crate::config::public_url("/"));
-    let page = inertia::render(
+    inertia::render(
         "pomodoro",
         props! { cspNonce => laravel::view::csp_nonce(), authEnabled => enabled, canonicalUrl => canonical_url },
-    );
-    if enabled && request.path() != "/auth/login" {
-        page.without_ssr()
-    } else {
-        page
-    }
+    )
 }
 
 pub async fn service_worker() -> impl IntoResponse {
