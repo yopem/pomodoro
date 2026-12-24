@@ -1,8 +1,8 @@
 import type { FormEvent } from "react"
 
-import { useForm } from "@tanstack/react-form"
+import { useForm } from "@inertiajs/react"
 import { DownloadIcon } from "lucide-react"
-import { startTransition, useActionState, useRef, useState } from "react"
+import { startTransition, useActionState, useState } from "react"
 
 import type { Workspace } from "@/features/focus/schema"
 
@@ -34,17 +34,10 @@ import {
   BackupFilePicker,
   BackupRestoreActions,
 } from "@/features/settings/components/backup-file-picker"
+import { useEventCallback } from "@/hooks/use-event-callback"
 import { downloadText } from "@/lib/download"
 
 const maxBackupBytes = 10 * 1024 * 1024
-
-interface BackupSelection {
-  file: File | null
-}
-
-function validateBackupFile({ value }: { value: File | null }) {
-  return value ? undefined : "Choose a backup file"
-}
 
 async function readBackupFile(file: File) {
   if (file.size > maxBackupBytes)
@@ -70,14 +63,6 @@ async function readBackupFile(file: File) {
     throw new Error("Backup does not contain a valid workspace")
 
   return text
-}
-
-function selectIsSubmitting(formState: { isSubmitting: boolean }) {
-  return formState.isSubmitting
-}
-
-const backupFileValidators = {
-  onSubmit: validateBackupFile,
 }
 
 interface BackupState {
@@ -116,26 +101,7 @@ export function WorkspaceBackup({
   identity: string | null
 }) {
   const owner = useWorkspaceMutationOwner()
-  const defaultValues: BackupSelection = { file: null }
-
-  const submitting = useRef(false)
-  const recoverCorrupt = useRef(false)
-
-  const form = useForm({
-    defaultValues,
-    onSubmit: ({ value }) => {
-      if (!value.file) return
-      const file = value.file
-
-      startTransition(() =>
-        dispatch({
-          type: "prepare",
-          file,
-          recoverCorrupt: recoverCorrupt.current,
-        }),
-      )
-    },
-  })
+  const form = useForm<{ file: File | null }>({ file: null })
 
   const [state, dispatch, pending] = useActionState(
     async function handleBackupAction(
@@ -200,7 +166,7 @@ export function WorkspaceBackup({
             { owner },
           )
 
-          form.setFieldValue("file", null)
+          form.resetAndClearErrors()
 
           return {
             ...state,
@@ -247,39 +213,39 @@ export function WorkspaceBackup({
     return null
   }, null)
 
+  const select = useEventCallback(function handleSelect(file: File | null) {
+    form.setData("file", file)
+    form.clearErrors("file")
+    startTransition(() => dispatch({ type: "select" }))
+  })
+
+  const submit = useEventCallback(function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+
+    if (pending) return
+    const { file } = form.data
+
+    if (!file) {
+      form.setError("file", "Choose a backup file")
+
+      return
+    }
+
+    const submitter =
+      event.nativeEvent instanceof SubmitEvent
+        ? event.nativeEvent.submitter
+        : null
+
+    const recoverCorrupt =
+      submitter instanceof HTMLButtonElement && submitter.value === "recover"
+
+    startTransition(() => dispatch({ type: "prepare", file, recoverCorrupt }))
+  })
+
   const [events] = useState(function createBackupEvents() {
-    function select(file: File | null) {
-      if (submitting.current) return
-      form.setFieldValue("file", file)
-      startTransition(() => dispatch({ type: "select" }))
-    }
-
-    async function submit(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault()
-      event.stopPropagation()
-
-      if (submitting.current) return
-
-      submitting.current = true
-
-      const submitter =
-        event.nativeEvent instanceof SubmitEvent
-          ? event.nativeEvent.submitter
-          : null
-
-      recoverCorrupt.current =
-        submitter instanceof HTMLButtonElement && submitter.value === "recover"
-
-      try {
-        await form.handleSubmit()
-      } catch (cause) {
-        submitting.current = false
-        throw cause
-      }
-
-      submitting.current = false
-    }
-
     function replace() {
       startTransition(() => dispatch({ type: "replace" }))
     }
@@ -292,7 +258,7 @@ export function WorkspaceBackup({
       startTransition(() => dispatchOpenChange(open))
     }
 
-    return { select, submit, replace, download, changeOpen }
+    return { replace, download, changeOpen }
   })
 
   const { message, error, confirmation } = state
@@ -344,33 +310,20 @@ export function WorkspaceBackup({
                     settings, and timer data. Download a copy first if needed.
                   </Text>
                 </Stack>
-                <form onSubmit={events.submit} noValidate>
-                  <form.Subscribe selector={selectIsSubmitting}>
-                    {(isSubmitting) => (
-                      <form.Field name="file" validators={backupFileValidators}>
-                        {(field) => (
-                          <>
-                            <BackupFilePicker
-                              file={field.state.value}
-                              disabled={pending || isSubmitting}
-                              onSelect={events.select}
-                              onBlur={field.handleBlur}
-                            />
-                            {field.state.meta.errors.length > 0 && (
-                              <Text role="alert" tone="destructive">
-                                {field.state.meta.errors.join(", ")}
-                              </Text>
-                            )}
-                            {field.state.value && (
-                              <BackupRestoreActions
-                                disabled={pending || isSubmitting}
-                              />
-                            )}
-                          </>
-                        )}
-                      </form.Field>
-                    )}
-                  </form.Subscribe>
+                <form onSubmit={submit} noValidate>
+                  <BackupFilePicker
+                    file={form.data.file}
+                    disabled={pending}
+                    onSelect={select}
+                  />
+                  {form.errors.file && (
+                    <Text role="alert" tone="destructive">
+                      {form.errors.file}
+                    </Text>
+                  )}
+                  {form.data.file && (
+                    <BackupRestoreActions disabled={pending} />
+                  )}
                 </form>
               </Stack>
             </Box>

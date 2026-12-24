@@ -13,12 +13,10 @@ export function BackupFilePicker({
   file,
   disabled,
   onSelect,
-  onBlur,
 }: {
   file: File | null
   disabled: boolean
   onSelect: (file: File | null) => void
-  onBlur: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const focusAfterRemove = useRef(false)
@@ -59,7 +57,6 @@ export function BackupFilePicker({
         aria-label="Backup JSON file"
         disabled={disabled}
         hidden
-        onBlur={onBlur}
         onChange={events.select}
       />
       <HStack layout="spread">
