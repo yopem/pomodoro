@@ -1,6 +1,5 @@
 import type { FocusEvent, MouseEvent } from "react"
 
-import { useForm } from "@inertiajs/react"
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react"
 import { startTransition, useActionState, useRef, useState } from "react"
 
@@ -112,16 +111,9 @@ export function ReportFilters({
     }
   }
 
-  const form = useForm({
-    period: search.period,
-    date: dateText,
-    project: search.project ?? "",
-  })
-
   const [error, dispatch, pending] = useActionState(
     async (_previous: string | null, action: FilterAction) => {
       try {
-        if (action.kind !== "move") form.setData(action.kind, action.value)
         await updateReportFilter(action)
 
         return null
