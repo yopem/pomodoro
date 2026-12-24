@@ -217,9 +217,9 @@ export function SessionEditor({
           ? cause.message
           : "The focus record could not be saved",
       )
-    } finally {
-      setPending(false)
     }
+
+    setPending(false)
   }
 
   function validate(field?: keyof SessionEntry) {

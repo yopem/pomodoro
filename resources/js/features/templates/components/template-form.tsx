@@ -141,9 +141,9 @@ export function useTemplateForm({
       setError(
         cause instanceof Error ? cause.message : "Could not save the template",
       )
-    } finally {
-      setPending(false)
     }
+
+    setPending(false)
   }
 
   function changeName(event: ChangeEvent<HTMLInputElement>) {

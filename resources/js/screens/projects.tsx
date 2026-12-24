@@ -358,9 +358,9 @@ export function ProjectForm({
           ? cause.message
           : "The project could not be saved",
       )
-    } finally {
-      setPending(false)
     }
+
+    setPending(false)
   })
 
   const changeName = useEventCallback(function handleChangename(

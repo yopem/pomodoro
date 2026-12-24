@@ -164,9 +164,9 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
       setError(
         cause instanceof Error ? cause.message : "Could not save settings",
       )
-    } finally {
-      setSaving(false)
     }
+
+    setSaving(false)
   })
 
   const reloadSettings = useEventCallback(function reloadSettings() {

@@ -112,18 +112,18 @@ export function TaskForm({
       return
     }
 
+    if (task && JSON.stringify(task) !== JSON.stringify(currentTask)) {
+      setError(
+        "This task changed while you were editing. Close and reopen it before saving.",
+      )
+
+      return
+    }
+
     setError(null)
     setPending(true)
 
     try {
-      if (task && JSON.stringify(task) !== JSON.stringify(currentTask)) {
-        setError(
-          "This task changed while you were editing. Close and reopen it before saving.",
-        )
-
-        return
-      }
-
       await saveTask(
         {
           expected: task,
@@ -148,9 +148,9 @@ export function TaskForm({
       setError(
         cause instanceof Error ? cause.message : "Could not save the task",
       )
-    } finally {
-      setPending(false)
     }
+
+    setPending(false)
   })
 
   const close = useEventCallback(function handleClose() {
