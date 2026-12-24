@@ -4,7 +4,6 @@ import {
   matchPrecache,
   precacheAndRoute,
 } from "workbox-precaching"
-import { z } from "zod"
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: (
@@ -49,10 +48,11 @@ self.addEventListener("notificationclick", (event) => {
   )
 })
 
-const updateMessage = z.object({ type: z.literal("SKIP_WAITING") })
-
 self.addEventListener("message", (event) => {
-  if (updateMessage.safeParse(event.data).success) void self.skipWaiting()
+  const data: unknown = event.data
+
+  if (data instanceof Object && "type" in data && data.type === "SKIP_WAITING")
+    void self.skipWaiting()
 })
 
 self.addEventListener("fetch", (event) => {
