@@ -1,10 +1,9 @@
 import type { ChangeEvent, FormEvent } from "react"
 
-import { useForm } from "@tanstack/react-form"
+import { useForm } from "@inertiajs/react"
 import { ArchiveIcon, FolderIcon, PencilIcon, PlusIcon } from "lucide-react"
 import { nanoid } from "nanoid"
 import { startTransition, useActionState, useState } from "react"
-import { z } from "zod"
 
 import type { Project, Workspace } from "@/features/focus/schema"
 import type { WorkspaceOwner } from "@/features/focus/store"
@@ -47,7 +46,6 @@ import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { toastManager } from "@/components/ui/toast"
 import { ColorIndicator } from "@/features/focus/color-indicator"
-import { projectColorSchema } from "@/features/focus/schema"
 import {
   deleteProject,
   saveProject,
@@ -286,11 +284,6 @@ const projectColorItems = [
   { value: "gray", label: "Gray" },
 ]
 
-const projectFormSchema = z.object({
-  name: z.string().trim().min(1, "Enter a project name").max(500),
-  color: projectColorSchema,
-})
-
 export function ProjectForm({
   project,
   onSaved,
@@ -300,122 +293,136 @@ export function ProjectForm({
 }) {
   const owner = useWorkspaceMutationOwner()
   const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
 
-  const defaults: Pick<Project, "name" | "color"> = {
+  const form = useForm<Pick<Project, "name" | "color">>({
     name: project?.name ?? "",
     color: project?.color ?? "green",
-  }
-
-  const form = useForm({
-    defaultValues: defaults,
-    validators: { onBlur: projectFormSchema, onSubmit: projectFormSchema },
-    onSubmit: async ({ value }) => {
-      setError(null)
-
-      try {
-        await saveProject(
-          {
-            expected: project,
-            project: {
-              id: project?.id ?? nanoid(),
-              name: value.name.trim(),
-              color: value.color,
-              archived: project?.archived ?? false,
-            },
-          },
-          { owner },
-        )
-        onSaved()
-        toastManager.add({
-          title: project ? "Project updated" : "Project added",
-          type: "success",
-        })
-      } catch (cause) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "The project could not be saved",
-        )
-      }
-    },
   })
 
-  const [events] = useState(function createProjectFormEvents() {
-    async function submit(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault()
-      const element = event.currentTarget
-      await form.handleSubmit()
-      element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  const validateName = useEventCallback(function handleValidatename() {
+    const name = form.data.name.trim()
+
+    const message = !name
+      ? "Enter a project name"
+      : name.length > 500
+        ? "Use at most 500 characters"
+        : ""
+
+    if (message) form.setError("name", message)
+    else form.clearErrors("name")
+
+    return !message
+  })
+
+  const submit = useEventCallback(async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+
+    if (pending) return
+    const element = event.currentTarget
+
+    if (!validateName()) {
+      requestAnimationFrame(() =>
+        element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      )
+
+      return
     }
 
-    function changeName(event: ChangeEvent<HTMLInputElement>) {
-      form.setFieldValue("name", event.currentTarget.value)
-    }
+    setError(null)
+    setPending(true)
 
-    function changeColor(value: string | null) {
-      const result = projectColorSchema.safeParse(value)
-
-      if (result.success) form.setFieldValue("color", result.data)
-    }
-
-    function cancel() {
+    try {
+      await saveProject(
+        {
+          expected: project,
+          project: {
+            id: project?.id ?? nanoid(),
+            name: form.data.name.trim(),
+            color: form.data.color,
+            archived: project?.archived ?? false,
+          },
+        },
+        { owner },
+      )
       onSaved()
+      toastManager.add({
+        title: project ? "Project updated" : "Project added",
+        type: "success",
+      })
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The project could not be saved",
+      )
+    } finally {
+      setPending(false)
     }
+  })
 
-    return { submit, changeName, changeColor, cancel }
+  const changeName = useEventCallback(function handleChangename(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    form.setData("name", event.currentTarget.value)
+  })
+
+  const changeColor = useEventCallback(function handleChangecolor(
+    value: string | null,
+  ) {
+    if (
+      value === "green" ||
+      value === "blue" ||
+      value === "orange" ||
+      value === "red" ||
+      value === "yellow" ||
+      value === "gray"
+    )
+      form.setData("color", value)
   })
 
   return (
-    <DialogPopup render={<Form noValidate onSubmit={events.submit} />}>
+    <DialogPopup render={<Form noValidate onSubmit={submit} />}>
       <DialogHeader>
         <DialogTitle>{project ? "Edit project" : "Add project"}</DialogTitle>
       </DialogHeader>
       <DialogPanel>
         <Stack>
-          <form.Field name="name">
-            {(field) => (
-              <Field invalid={field.state.meta.errors.length > 0}>
-                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
-                <Input
-                  id="project-name"
-                  name={field.name}
-                  value={field.state.value}
-                  onChange={events.changeName}
-                  onBlur={field.handleBlur}
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  aria-describedby="project-name-error"
-                  maxLength={500}
-                />
-                <FieldMessages
-                  id="project-name-error"
-                  errors={field.state.meta.errors}
-                />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="color">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor="project-color">Project color</FieldLabel>
-                <Select
-                  value={field.state.value}
-                  items={projectColorItems}
-                  onValueChange={events.changeColor}
-                >
-                  <SelectTrigger id="project-color" onBlur={field.handleBlur}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {projectColorItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </Field>
-            )}
-          </form.Field>
+          <Field invalid={!!form.errors.name}>
+            <FieldLabel htmlFor="project-name">Project name</FieldLabel>
+            <Input
+              id="project-name"
+              name="name"
+              value={form.data.name}
+              onChange={changeName}
+              onBlur={validateName}
+              aria-invalid={!!form.errors.name}
+              aria-describedby="project-name-error"
+              maxLength={500}
+            />
+            <FieldMessages id="project-name-error" error={form.errors.name} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="project-color">Project color</FieldLabel>
+            <Select
+              value={form.data.color}
+              items={projectColorItems}
+              onValueChange={changeColor}
+            >
+              <SelectTrigger id="project-color">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {projectColorItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Field>
           {error && (
             <Text role="alert" tone="destructive">
               {error}
@@ -424,16 +431,12 @@ export function ProjectForm({
         </Stack>
       </DialogPanel>
       <DialogFooter>
-        <Button variant="outline" onClick={events.cancel}>
+        <Button variant="outline" onClick={onSaved}>
           Cancel
         </Button>
-        <form.Subscribe>
-          {(state) => (
-            <Button type="submit" loading={state.isSubmitting}>
-              Save project
-            </Button>
-          )}
-        </form.Subscribe>
+        <Button type="submit" loading={pending}>
+          Save project
+        </Button>
       </DialogFooter>
     </DialogPopup>
   )
