@@ -1,7 +1,7 @@
 import type { ChangeEvent, FocusEvent, FormEvent, ReactNode } from "react"
 
 import { useForm, type InertiaFormProps } from "@inertiajs/react"
-import { useRef, useState } from "react"
+import { useState } from "react"
 
 import type { Settings } from "@/features/focus/schema"
 
@@ -110,29 +110,31 @@ const switches = [
   { name: "notifications", label: "Enable notifications" },
 ] as const
 
+function validateNumber(
+  form: InertiaFormProps<Settings>,
+  field: (typeof numbers)[number],
+) {
+  const { name, min, max } = field
+  const value = form.data[name]
+
+  if (!Number.isInteger(value) || value < min || value > max) {
+    form.setError(name, `Enter a whole number from ${min} to ${max}.`)
+
+    return false
+  }
+
+  form.clearErrors(name)
+
+  return true
+}
+
 export function useSettingsForm({ settings }: { settings: Settings }) {
   const owner = useWorkspaceMutationOwner()
-  const formRef = useRef<HTMLFormElement>(null)
   const [baseline, setBaseline] = useState(settings)
   const [error, setError] = useState<string | null>(null)
 
   const form = useForm(settings)
   const [saving, setSaving] = useState(false)
-
-  function validateNumber(field: (typeof numbers)[number]) {
-    const { name, min, max } = field
-    const value = form.data[name]
-
-    if (!Number.isInteger(value) || value < min || value > max) {
-      form.setError(name, `Enter a whole number from ${min} to ${max}.`)
-
-      return false
-    }
-
-    form.clearErrors(name)
-
-    return true
-  }
 
   const submit = useEventCallback(async function submit(
     event: FormEvent<HTMLFormElement>,
@@ -140,11 +142,11 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
     event.preventDefault()
 
     if (saving) return
-    const invalid = numbers.filter((field) => !validateNumber(field))
+    const invalid = numbers.filter((field) => !validateNumber(form, field))
 
     if (invalid.length) {
-      formRef.current
-        ?.querySelector<HTMLElement>(`#${invalid[0].name}`)
+      event.currentTarget
+        .querySelector<HTMLElement>(`#${invalid[0].name}`)
         ?.focus()
 
       return
@@ -176,19 +178,9 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
     setError(null)
   })
 
-  const blurNumber = useEventCallback(function blurNumber(
-    event: FocusEvent<HTMLInputElement>,
-  ) {
-    const field = numbers.find((item) => item.name === event.currentTarget.id)
-
-    if (field) validateNumber(field)
-  })
-
   return {
     form,
-    formRef,
     submit,
-    blurNumber,
     saving,
     error,
     baseline,
@@ -196,9 +188,15 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
   }
 }
 
-export function useSettingsChanges(
-  setData: InertiaFormProps<Settings>["setData"],
-) {
+export function useSettingsChanges(form: InertiaFormProps<Settings>) {
+  const blurNumber = useEventCallback(function blurNumber(
+    event: FocusEvent<HTMLInputElement>,
+  ) {
+    const field = numbers.find((item) => item.name === event.currentTarget.id)
+
+    if (field) validateNumber(form, field)
+  })
+
   const changeNumber = useEventCallback(function changeNumber(
     event: ChangeEvent<HTMLInputElement>,
   ) {
@@ -206,7 +204,7 @@ export function useSettingsChanges(
       (item) => item.name === event.currentTarget.id,
     )?.name
 
-    if (name) setData(name, event.currentTarget.valueAsNumber)
+    if (name) form.setData(name, event.currentTarget.valueAsNumber)
   })
 
   const changeSelect = useEventCallback(function changeSelect({
@@ -215,17 +213,17 @@ export function useSettingsChanges(
   }: SettingsSelectChange) {
     const option = selectOptions[name].find((item) => item.value === value)
 
-    if (option) setData(name, option.value)
+    if (option) form.setData(name, option.value)
   })
 
   const changeSwitch = useEventCallback(function changeSwitch(
     name: SwitchName,
     checked: boolean,
   ) {
-    setData(name, checked)
+    form.setData(name, checked)
   })
 
-  return { changeNumber, changeSelect, changeSwitch }
+  return { blurNumber, changeNumber, changeSelect, changeSwitch }
 }
 
 export function SettingsForm({
@@ -235,20 +233,11 @@ export function SettingsForm({
   settings: Settings
   children: ReactNode
 }) {
-  const {
-    form,
-    formRef,
-    submit,
-    blurNumber,
-    saving,
-    error,
-    baseline,
-    reloadSettings,
-  } = useSettingsForm({ settings })
+  const { form, submit, saving, error, baseline, reloadSettings } =
+    useSettingsForm({ settings })
 
-  const { changeNumber, changeSelect, changeSwitch } = useSettingsChanges(
-    form.setData,
-  )
+  const { blurNumber, changeNumber, changeSelect, changeSwitch } =
+    useSettingsChanges(form)
 
   const changedElsewhere = JSON.stringify(settings) !== JSON.stringify(baseline)
 
@@ -263,12 +252,7 @@ export function SettingsForm({
 
   return (
     <>
-      <form
-        id="workspace-preferences"
-        ref={formRef}
-        noValidate
-        onSubmit={submit}
-      >
+      <form id="workspace-preferences" noValidate onSubmit={submit}>
         <Stack spacing="relaxed">
           {[
             {
