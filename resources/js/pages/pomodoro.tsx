@@ -13,7 +13,6 @@ import { ToastProvider } from "@/components/ui/toast"
 import { useFocusSnapshot } from "@/features/focus/store"
 import { formatTimerClock, timerPhaseLabels } from "@/features/timer/countdown"
 import { FocusRoute } from "@/screens/focus"
-import { LoginRoute } from "@/screens/login"
 import { ProjectsRoute } from "@/screens/projects"
 import { ReportsRoute } from "@/screens/reports"
 import { SettingsRoute } from "@/screens/settings"
@@ -29,7 +28,6 @@ const screens = {
   "/reports": ReportsRoute,
   "/settings": SettingsRoute,
   "/templates": TemplatesRoute,
-  "/auth/login": LoginRoute,
 } as const
 
 const descriptions = {
@@ -39,7 +37,6 @@ const descriptions = {
   "/reports": "Review your focus time by day, week, month, year, and project.",
   "/settings": "Manage your timer and workspace preferences.",
   "/templates": "Create and reuse collections of focus tasks.",
-  "/auth/login": "Log in to sync your Pomodoro workspace across devices.",
 } as const
 
 const titles = {
@@ -47,7 +44,6 @@ const titles = {
   "/reports": "Focus reports — Pomodoro",
   "/settings": "Settings — Pomodoro",
   "/templates": "Templates — Pomodoro",
-  "/auth/login": "Log in — Pomodoro",
 } as const
 
 function isScreen(pathname: string): pathname is keyof typeof screens {

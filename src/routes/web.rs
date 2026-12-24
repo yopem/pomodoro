@@ -17,10 +17,11 @@ pub fn routes(route: &mut Router) {
     ] {
         route.get(path, screens::show);
     }
-    route.get("/auth/login", screens::show);
-    route
-        .get("/auth/authorize", session::create)
-        .middleware(Throttle::per_minute(10).bucket("authorize"));
+    for path in ["/auth/login", "/auth/authorize"] {
+        route
+            .get(path, session::create)
+            .middleware(Throttle::per_minute(10).bucket("authorize"));
+    }
     route
         .get("/auth/callback", session::callback)
         .middleware(Throttle::per_minute(10).bucket("callback"));

@@ -138,12 +138,7 @@ export function AccountControls({
 
   if (!accountReady) {
     return (
-      <Button
-        variant="outline"
-        render={<Link preserveState href="/auth/login" />}
-      >
-        Log in
-      </Button>
+      <Button variant="outline" render={<a href="/auth/login">Log in</a>} />
     )
   }
 

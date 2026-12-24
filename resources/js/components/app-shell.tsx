@@ -41,8 +41,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const snapshot = useFocusSnapshot((value) => value)
   const { controller, state } = useAccountController()
 
-  if (routeId === "/auth/login/") return children
-
   return (
     <Stack>
       <Box render={<header hidden={compact} />} variant="appHeader">
