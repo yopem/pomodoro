@@ -1,6 +1,6 @@
-import type { ChangeEvent, FormEvent, ReactNode } from "react"
+import type { ChangeEvent, FocusEvent, FormEvent, ReactNode } from "react"
 
-import { useForm } from "@tanstack/react-form"
+import { useForm } from "@inertiajs/react"
 import { useRef, useState } from "react"
 
 import type { Settings } from "@/features/focus/schema"
@@ -30,7 +30,7 @@ import { Switch } from "@/components/ui/switch"
 import { Text } from "@/components/ui/text"
 import { toastManager } from "@/components/ui/toast"
 import { requestFocusNotificationPermission } from "@/features/focus/notifications"
-import { projectColorSchema, settingsSchema } from "@/features/focus/schema"
+import { projectColorSchema } from "@/features/focus/schema"
 import {
   updateSettings,
   useWorkspaceMutationOwner,
@@ -101,12 +101,6 @@ const colors = [
   { name: "long_color", label: "Long break color" },
 ] as const
 
-const settingsFormSchema = settingsSchema.extend({
-  focus_color: projectColorSchema,
-  short_color: projectColorSchema,
-  long_color: projectColorSchema,
-})
-
 const switches = [
   { name: "auto_start_breaks", label: "Start breaks automatically" },
   { name: "auto_start_focus", label: "Start focus automatically" },
@@ -122,61 +116,113 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
   const [baseline, setBaseline] = useState(settings)
   const [error, setError] = useState<string | null>(null)
 
-  const form = useForm({
-    defaultValues: baseline,
-    validators: { onBlur: settingsFormSchema, onSubmit: settingsFormSchema },
-    onSubmitInvalid: () => {
-      requestAnimationFrame(() =>
-        formRef.current
-          ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-          ?.focus(),
-      )
-    },
-    onSubmit: async ({ value }) => {
-      setError(null)
+  const form = useForm(settings)
+  const [saving, setSaving] = useState(false)
 
-      try {
-        await updateSettings({ settings: value, expected: baseline }, { owner })
-        setBaseline(value)
-        toastManager.add({ title: "Settings saved", type: "success" })
-      } catch (cause) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not save settings",
-        )
-      }
-    },
+  function validateNumber(field: (typeof numbers)[number]) {
+    const { name, min, max } = field
+    const value = form.data[name]
+
+    if (!Number.isInteger(value) || value < min || value > max) {
+      form.setError(name, `Enter a whole number from ${min} to ${max}.`)
+
+      return false
+    }
+
+    form.clearErrors(name)
+
+    return true
+  }
+
+  const submit = useEventCallback(async function submit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+
+    if (saving) return
+    const invalid = numbers.filter((field) => !validateNumber(field))
+
+    if (invalid.length) {
+      formRef.current
+        ?.querySelector<HTMLElement>(`#${invalid[0].name}`)
+        ?.focus()
+
+      return
+    }
+
+    setError(null)
+    setSaving(true)
+
+    try {
+      await updateSettings(
+        { settings: form.data, expected: baseline },
+        { owner },
+      )
+      setBaseline(form.data)
+      toastManager.add({ title: "Settings saved", type: "success" })
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not save settings",
+      )
+    } finally {
+      setSaving(false)
+    }
   })
 
   const reloadSettings = useEventCallback(function reloadSettings() {
-    form.reset(settings)
+    form.setData(settings)
+    form.clearErrors()
     setBaseline(settings)
     setError(null)
   })
 
-  const [events] = useState(function createSettingsEvents() {
-    function submit(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault()
-      void form.handleSubmit()
-    }
+  const changeNumber = useEventCallback(function changeNumber(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const name = numbers.find(
+      (item) => item.name === event.currentTarget.id,
+    )?.name
 
-    function changeNumber(event: ChangeEvent<HTMLInputElement>) {
-      const name = numbers.find(
-        (item) => item.name === event.currentTarget.id,
-      )?.name
-
-      if (name) form.setFieldValue(name, event.currentTarget.valueAsNumber)
-    }
-
-    function changeSelect({ name, value }: SettingsSelectChange) {
-      const result = settingsSchema.shape[name].safeParse(value)
-
-      if (result.success) form.setFieldValue(name, result.data)
-    }
-
-    return { submit, changeNumber, changeSelect }
+    if (name) form.setData(name, event.currentTarget.valueAsNumber)
   })
 
-  return { form, formRef, events, error, baseline, reloadSettings }
+  const changeSelect = useEventCallback(function changeSelect({
+    name,
+    value,
+  }: SettingsSelectChange) {
+    const option = selectOptions[name].find((item) => item.value === value)
+
+    if (option) form.setData(name, option.value)
+  })
+
+  const blurNumber = useEventCallback(function blurNumber(
+    event: FocusEvent<HTMLInputElement>,
+  ) {
+    const field = numbers.find((item) => item.name === event.currentTarget.id)
+
+    if (field) validateNumber(field)
+  })
+
+  const changeSwitch = useEventCallback(function changeSwitch(
+    name: SwitchName,
+    checked: boolean,
+  ) {
+    form.setData(name, checked)
+  })
+
+  return {
+    form,
+    formRef,
+    submit,
+    changeNumber,
+    changeSelect,
+    blurNumber,
+    changeSwitch,
+    saving,
+    error,
+    baseline,
+    reloadSettings,
+  }
 }
 
 export function SettingsForm({
@@ -186,10 +232,30 @@ export function SettingsForm({
   settings: Settings
   children: ReactNode
 }) {
-  const { form, formRef, events, error, baseline, reloadSettings } =
-    useSettingsForm({ settings })
+  const {
+    form,
+    formRef,
+    submit,
+    changeNumber,
+    changeSelect,
+    blurNumber,
+    changeSwitch,
+    saving,
+    error,
+    baseline,
+    reloadSettings,
+  } = useSettingsForm({ settings })
 
   const changedElsewhere = JSON.stringify(settings) !== JSON.stringify(baseline)
+
+  const hasUnsavedChanges =
+    JSON.stringify(form.data) !== JSON.stringify(baseline)
+
+  let message = "Changes apply when you save."
+
+  if (hasUnsavedChanges) message = "Unsaved changes."
+
+  if (changedElsewhere) message = "Settings changed elsewhere."
 
   return (
     <>
@@ -197,7 +263,7 @@ export function SettingsForm({
         id="workspace-preferences"
         ref={formRef}
         noValidate
-        onSubmit={events.submit}
+        onSubmit={submit}
       >
         <Stack spacing="relaxed">
           {[
@@ -229,46 +295,33 @@ export function SettingsForm({
               </CardHeader>
               <CardPanel>
                 <Grid variant="workspace">
-                  {group.fields.map(({ name, label, min, max }) => (
-                    <form.Field key={name} name={name}>
-                      {(field) => (
-                        <NumberField
-                          name={name}
-                          label={label}
-                          min={min}
-                          max={max}
-                          value={field.state.value}
-                          errors={field.state.meta.errors}
-                          onBlur={field.handleBlur}
-                          onChange={events.changeNumber}
-                        />
-                      )}
-                    </form.Field>
+                  {group.fields.map((field) => (
+                    <NumberField
+                      key={field.name}
+                      {...field}
+                      value={form.data[field.name]}
+                      error={form.errors[field.name]}
+                      onBlur={blurNumber}
+                      onChange={changeNumber}
+                    />
                   ))}
                   {group.title === "Sound" && (
                     <>
-                      <form.Field name="alarm">
-                        {(field) => (
-                          <SettingsSelect
-                            name="alarm"
-                            label="Alarm"
-                            value={field.state.value}
-                            onBlur={field.handleBlur}
-                            onChange={events.changeSelect}
-                          />
-                        )}
-                      </form.Field>
-                      <form.Field name="focus_sound">
-                        {(field) => (
-                          <SettingsSelect
-                            name="focus_sound"
-                            label="Focus sound"
-                            value={field.state.value}
-                            onBlur={field.handleBlur}
-                            onChange={events.changeSelect}
-                          />
-                        )}
-                      </form.Field>
+                      <SettingsSelect
+                        name="alarm"
+                        label="Alarm"
+                        value={form.data.alarm}
+
+                        onChange={changeSelect}
+                      />
+
+                      <SettingsSelect
+                        name="focus_sound"
+                        label="Focus sound"
+                        value={form.data.focus_sound}
+
+                        onChange={changeSelect}
+                      />
                     </>
                   )}
                 </Grid>
@@ -295,51 +348,39 @@ export function SettingsForm({
             <CardPanel>
               <Grid variant="workspace">
                 {colors.map(({ name, label }) => (
-                  <form.Field key={name} name={name}>
-                    {(field) => (
-                      <SettingsSelect
-                        name={name}
-                        label={label}
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={events.changeSelect}
-                      />
-                    )}
-                  </form.Field>
+                  <SettingsSelect
+                    key={name}
+                    name={name}
+                    label={label}
+                    value={form.data[name]}
+
+                    onChange={changeSelect}
+                  />
                 ))}
-                <form.Field name="theme">
-                  {(field) => (
-                    <SettingsSelect
-                      name="theme"
-                      label="Theme"
-                      value={field.state.value}
-                      onBlur={field.handleBlur}
-                      onChange={events.changeSelect}
-                    />
-                  )}
-                </form.Field>
-                <form.Field name="week_start">
-                  {(field) => (
-                    <SettingsSelect
-                      name="week_start"
-                      label="First day of week"
-                      value={field.state.value}
-                      onBlur={field.handleBlur}
-                      onChange={events.changeSelect}
-                    />
-                  )}
-                </form.Field>
-                <form.Field name="hour_format">
-                  {(field) => (
-                    <SettingsSelect
-                      name="hour_format"
-                      label="Time format"
-                      value={field.state.value}
-                      onBlur={field.handleBlur}
-                      onChange={events.changeSelect}
-                    />
-                  )}
-                </form.Field>
+
+                <SettingsSelect
+                  name="theme"
+                  label="Theme"
+                  value={form.data.theme}
+
+                  onChange={changeSelect}
+                />
+
+                <SettingsSelect
+                  name="week_start"
+                  label="First day of week"
+                  value={form.data.week_start}
+
+                  onChange={changeSelect}
+                />
+
+                <SettingsSelect
+                  name="hour_format"
+                  label="Time format"
+                  value={form.data.hour_format}
+
+                  onChange={changeSelect}
+                />
               </Grid>
             </CardPanel>
           </Card>
@@ -363,38 +404,26 @@ export function SettingsForm({
             <CardPanel>
               <Stack spacing="relaxed">
                 <Grid variant="workspace">
-                  {numbers.slice(7).map(({ name, label, min, max }) => (
-                    <form.Field key={name} name={name}>
-                      {(field) => (
-                        <NumberField
-                          name={name}
-                          label={label}
-                          min={min}
-                          max={max}
-                          value={field.state.value}
-                          errors={field.state.meta.errors}
-                          onBlur={field.handleBlur}
-                          onChange={events.changeNumber}
-                        />
-                      )}
-                    </form.Field>
+                  {numbers.slice(7).map((field) => (
+                    <NumberField
+                      key={field.name}
+                      {...field}
+                      value={form.data[field.name]}
+                      error={form.errors[field.name]}
+                      onBlur={blurNumber}
+                      onChange={changeNumber}
+                    />
                   ))}
                 </Grid>
                 <Grid>
                   {switches.map(({ name, label }) => (
-                    <form.Field key={name} name={name}>
-                      {(field) => (
-                        <Field layout="switch">
-                          <FieldLabel htmlFor={name}>{label}</FieldLabel>
-                          <Switch
-                            id={name}
-                            checked={field.state.value}
-                            onCheckedChange={field.handleChange}
-                            onBlur={field.handleBlur}
-                          />
-                        </Field>
-                      )}
-                    </form.Field>
+                    <SettingSwitch
+                      key={name}
+                      name={name}
+                      label={label}
+                      checked={form.data[name]}
+                      onChange={changeSwitch}
+                    />
                   ))}
                 </Grid>
                 <NotificationPermission />
@@ -411,59 +440,69 @@ export function SettingsForm({
               {error}
             </Text>
           )}
-          <form.Subscribe>
-            {(state) => {
-              const hasUnsavedChanges =
-                JSON.stringify(state.values) !== JSON.stringify(baseline)
+          <Stack spacing="compact">
+            {changedElsewhere && (
+              <Text>
+                Reload to use the current settings. Your draft stays here until
+                you reload.
+              </Text>
+            )}
+            <HStack layout="spread">
+              <Stack spacing="compact">
+                <Text variant="label">Workspace preferences</Text>
+                <output aria-live="polite">{message}</output>
+              </Stack>
+              <HStack layout="actions">
+                {changedElsewhere && (
+                  <Button
+                    type="button"
+                    variant="outline"
 
-              let message = "Changes apply when you save."
-
-              if (hasUnsavedChanges) message = "Unsaved changes."
-
-              if (changedElsewhere) message = "Settings changed elsewhere."
-
-              return (
-                <Stack spacing="compact">
-                  {changedElsewhere && (
-                    <Text>
-                      Reload to use the current settings. Your draft stays here
-                      until you reload.
-                    </Text>
-                  )}
-                  <HStack layout="spread">
-                    <Stack spacing="compact">
-                      <Text variant="label">Workspace preferences</Text>
-                      <output aria-live="polite">{message}</output>
-                    </Stack>
-                    <HStack layout="actions">
-                      {changedElsewhere && (
-                        <Button
-                          type="button"
-                          variant="outline"
-
-                          onClick={reloadSettings}
-                          disabled={state.isSubmitting}
-                        >
-                          Reload settings
-                        </Button>
-                      )}
-                      <Button
-                        type="submit"
-                        form="workspace-preferences"
-                        loading={state.isSubmitting}
-                        disabled={changedElsewhere}
-                      >
-                        Save settings
-                      </Button>
-                    </HStack>
-                  </HStack>
-                </Stack>
-              )
-            }}
-          </form.Subscribe>
+                    onClick={reloadSettings}
+                    disabled={saving}
+                  >
+                    Reload settings
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  form="workspace-preferences"
+                  loading={saving}
+                  disabled={changedElsewhere}
+                >
+                  Save settings
+                </Button>
+              </HStack>
+            </HStack>
+          </Stack>
         </Stack>
       </Box>
     </>
+  )
+}
+
+type SwitchName = (typeof switches)[number]["name"]
+
+export function SettingSwitch({
+  name,
+  label,
+  checked,
+  onChange,
+}: {
+  name: SwitchName
+  label: string
+  checked: boolean
+  onChange: (name: SwitchName, checked: boolean) => void
+}) {
+  const change = useEventCallback(function handleChange(value: boolean) {
+    onChange(name, value)
+  })
+
+  return (
+    <Field layout="switch">
+      <FieldLabel htmlFor={name}>{label}</FieldLabel>
+      <Switch id={name} checked={checked} onCheckedChange={change} />
+    </Field>
   )
 }
 
@@ -471,13 +510,11 @@ export function SettingsSelect({
   name,
   label,
   value,
-  onBlur,
   onChange,
 }: {
   name: SelectSettingName
   label: string
   value: Settings[SelectSettingName]
-  onBlur: () => void
   onChange: (input: SettingsSelectChange) => void
 }) {
   const items: readonly { label: string; value: string }[] = selectOptions[name]
@@ -497,7 +534,7 @@ export function SettingsSelect({
         items={items}
         onValueChange={changeValue}
       >
-        <SelectTrigger id={name} onBlur={onBlur}>
+        <SelectTrigger id={name}>
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
@@ -518,7 +555,7 @@ export function NumberField({
   min,
   max,
   value,
-  errors,
+  error,
   onBlur,
   onChange,
 }: {
@@ -527,12 +564,12 @@ export function NumberField({
   min: number
   max: number
   value: number
-  errors: readonly unknown[]
-  onBlur: () => void
+  error: string | undefined
+  onBlur: (event: FocusEvent<HTMLInputElement>) => void
   onChange: (event: ChangeEvent<HTMLInputElement>) => void
 }) {
   return (
-    <Field invalid={errors.length > 0}>
+    <Field invalid={Boolean(error)}>
       <FieldLabel htmlFor={name}>
         {label} ({min}–{max})
       </FieldLabel>
@@ -545,11 +582,11 @@ export function NumberField({
         value={Number.isNaN(value) ? "" : value}
         onBlur={onBlur}
         onChange={onChange}
-        aria-invalid={errors.length > 0}
-        aria-describedby={errors.length ? `${name}-error` : undefined}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${name}-error` : undefined}
       />
-      <FieldError id={`${name}-error`} match={errors.length > 0}>
-        Enter a whole number from {min} to {max}.
+      <FieldError id={`${name}-error`} match={Boolean(error)}>
+        {error}
       </FieldError>
     </Field>
   )
