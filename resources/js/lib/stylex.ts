@@ -7,7 +7,6 @@ import type { CSSProperties } from "react"
 
 import * as stylex from "@stylexjs/stylex"
 import { clsx } from "clsx"
-import { z } from "zod"
 
 export type StyleXStyle = StyleXArray<
   | null
@@ -27,28 +26,21 @@ type CallbackOf<Value> = Value extends (
   ? (...args: Arguments) => Result
   : never
 
-const stringSchema = z.string()
-
-const numberSchema = z.union([
-  z.number(),
-  z.nan(),
-  z.literal([Infinity, -Infinity]),
-])
-
-const callbackSchema = z.function()
-
 export function isString<Value>(value: Value): value is Extract<Value, string> {
-  return stringSchema.safeParse(value).success
+  // oxlint-disable-next-line quality/no-runtime-typeof -- SAFETY: primitive string check preserves the component's string-or-callback prop contract.
+  return typeof value === "string"
 }
 
 export function isNumber<Value>(value: Value): value is Extract<Value, number> {
-  return numberSchema.safeParse(value).success
+  // oxlint-disable-next-line quality/no-runtime-typeof -- SAFETY: primitive number check preserves the input size contract.
+  return typeof value === "number"
 }
 
 export function isCallback<Value>(
   value: Value,
 ): value is Value & CallbackOf<Value> {
-  return callbackSchema.safeParse(value).success
+  // oxlint-disable-next-line quality/no-runtime-typeof -- SAFETY: callback unions require callable discrimination to preserve the public prop contract.
+  return typeof value === "function"
 }
 
 interface MergeableProps {
