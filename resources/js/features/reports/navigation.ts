@@ -2,8 +2,7 @@ import { router, usePage } from "@inertiajs/react"
 
 import { isPeriod, isReportDate } from "@/features/reports/schema"
 
-export function useReportSearch() {
-  const { url } = usePage()
+function readReportSearch(url: string) {
   const params = new URL(url, "http://localhost").searchParams
   const period = params.get("period")
   const date = params.get("date")
@@ -32,9 +31,13 @@ export function useReportSearch() {
   }
 }
 
+export function useReportSearch() {
+  return readReportSearch(usePage().url)
+}
+
 export function useReportNavigate() {
   const { url } = usePage()
-  const search = useReportSearch()
+  const search = readReportSearch(url)
 
   return function navigate({
     search: update,
