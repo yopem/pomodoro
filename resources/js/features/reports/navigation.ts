@@ -1,13 +1,35 @@
 import { router, usePage } from "@inertiajs/react"
 
-import { reportSearchSchema } from "@/features/reports/schema"
+import { isPeriod, isReportDate } from "@/features/reports/schema"
 
 export function useReportSearch() {
   const { url } = usePage()
   const params = new URL(url, "http://localhost").searchParams
-  const result = reportSearchSchema.safeParse(Object.fromEntries(params))
+  const period = params.get("period")
+  const date = params.get("date")
+  const project = params.get("project")
+  const page = params.has("page") ? Number(params.get("page")) : 1
 
-  return result.success ? result.data : reportSearchSchema.parse({})
+  if (
+    (period !== null && !isPeriod(period)) ||
+    (date !== null && !isReportDate(date)) ||
+    !Number.isInteger(page) ||
+    page < 1 ||
+    page > 100000
+  )
+    return {
+      period: "week" as const,
+      date: undefined,
+      project: undefined,
+      page: 1,
+    }
+
+  return {
+    period: period !== null && isPeriod(period) ? period : ("week" as const),
+    date: date ?? undefined,
+    project: project ?? undefined,
+    page,
+  }
 }
 
 export function useReportNavigate() {

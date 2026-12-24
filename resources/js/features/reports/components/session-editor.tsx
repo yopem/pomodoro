@@ -1,14 +1,12 @@
 import type { ChangeEvent, FormEvent } from "react"
 
-import { useForm } from "@tanstack/react-form"
+import { useForm } from "@inertiajs/react"
 import { nanoid } from "nanoid"
 import { useState } from "react"
-import { z } from "zod"
 
 import type { Project, Session } from "@/features/focus/schema"
 
 import { DatePicker } from "@/components/date-picker"
-import { FieldMessages } from "@/components/field-messages"
 import { Button } from "@/components/ui/button"
 import {
   DialogFooter,
@@ -17,7 +15,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Form } from "@/components/ui/form"
 import { HStack } from "@/components/ui/hstack"
 import { Input } from "@/components/ui/input"
@@ -32,51 +30,22 @@ import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { toastManager } from "@/components/ui/toast"
 import { saveSession, useWorkspaceMutationOwner } from "@/features/focus/store"
+import { isReportDate } from "@/features/reports/schema"
+import { useEventCallback } from "@/hooks/use-event-callback"
 import { localDateText } from "@/lib/local-date"
 
-function isSubmitting(state: { isSubmitting: boolean }) {
-  return state.isSubmitting
-}
-
-function sessionEntrySchema(initialMinutes: number) {
-  return z
-    .object({
-      date: z.iso.date(),
-      title: z.string().trim().min(1, "Enter a task name").max(500),
-      minutes: z
-        .number()
-        .int()
-        .min(1, "Enter at least 1 minute")
-        .refine(
-          (minutes) => minutes <= 1440 || minutes === initialMinutes,
-          "Enter at most 1440 minutes",
-        ),
-      project: z.string(),
-      start: z.union([
-        z.literal(""),
-        z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-      ]),
-      end: z.union([
-        z.literal(""),
-        z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-      ]),
-    })
-    .superRefine((value, context) => {
-      if (value.end && (!value.start || value.end <= value.start)) {
-        context.addIssue({
-          code: "custom",
-          path: ["end"],
-          message: "End time must be after the start time on the same day",
-        })
-      }
-    })
+interface SessionEntry {
+  date: string
+  title: string
+  minutes: number
+  project: string
+  start: string
+  end: string
 }
 
 function localTimeInputValue(date: Date) {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
-
-type SessionEntry = z.infer<ReturnType<typeof sessionEntrySchema>>
 
 function sessionEntryTiming({
   value,
@@ -154,6 +123,26 @@ function sessionProjectItems(
   return projectItems
 }
 
+function sessionEntryErrors(value: SessionEntry, initialMinutes: number) {
+  const errors: Partial<Record<keyof SessionEntry, string>> = {}
+
+  if (!isReportDate(value.date)) errors.date = "Enter a valid date"
+
+  if (!value.title.trim()) errors.title = "Enter a task name"
+  else if (value.title.trim().length > 500)
+    errors.title = "Enter at most 500 characters"
+
+  if (!Number.isInteger(value.minutes) || value.minutes < 1)
+    errors.minutes = "Enter at least 1 minute"
+  else if (value.minutes > 1440 && value.minutes !== initialMinutes)
+    errors.minutes = "Enter at most 1440 minutes"
+
+  if (value.end && (!value.start || value.end <= value.start))
+    errors.end = "End time must be after the start time on the same day"
+
+  return errors
+}
+
 export function SessionEditor({
   openingId,
   session,
@@ -184,104 +173,140 @@ export function SessionEditor({
     end: "",
   }
 
-  const entrySchema = sessionEntrySchema(initialValues.minutes)
+  const form = useForm(initialValues)
+  const [pending, setPending] = useState(false)
 
-  const form = useForm({
-    defaultValues: initialValues,
-    validators: { onBlur: entrySchema, onSubmit: entrySchema },
-    onSubmit: async ({ value }) => {
-      setError(null)
+  async function save() {
+    const value = form.data
+    setPending(true)
+    setError(null)
 
-      try {
-        const { startedAtMs, durationSeconds } = sessionEntryTiming({
-          value,
-          initialValues,
-          session,
-        })
+    try {
+      const { startedAtMs, durationSeconds } = sessionEntryTiming({
+        value,
+        initialValues,
+        session,
+      })
 
-        await saveSession(
-          {
-            expected: session,
-            session: {
-              id: session?.id ?? nanoid(),
-              task_id: session?.task_id ?? null,
-              task_title: value.title.trim(),
-              project_id:
-                session && value.project === initialValues.project
-                  ? session.project_id
-                  : value.project || null,
-              started_at_ms: startedAtMs,
-              duration_seconds: durationSeconds,
-              completed: session?.completed ?? false,
-            },
+      await saveSession(
+        {
+          expected: session,
+          session: {
+            id: session?.id ?? nanoid(),
+            task_id: session?.task_id ?? null,
+            task_title: value.title.trim(),
+            project_id:
+              session && value.project === initialValues.project
+                ? session.project_id
+                : value.project || null,
+            started_at_ms: startedAtMs,
+            duration_seconds: durationSeconds,
+            completed: session?.completed ?? false,
           },
-          { owner },
-        )
-        onClose(openingId)
-        toastManager.add({
-          title: session ? "Focus record updated" : "Focus record added",
-          type: "success",
-        })
-      } catch (cause) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "The focus record could not be saved",
-        )
-      }
-    },
+        },
+        { owner },
+      )
+      onClose(openingId)
+      toastManager.add({
+        title: session ? "Focus record updated" : "Focus record added",
+        type: "success",
+      })
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "The focus record could not be saved",
+      )
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function validate(field?: keyof SessionEntry) {
+    const errors = sessionEntryErrors(form.data, initialValues.minutes)
+
+    if (field) {
+      form.clearErrors(field)
+
+      if (errors[field]) form.setError(field, errors[field])
+    } else {
+      form.clearErrors()
+      form.setError(errors)
+    }
+
+    return Object.keys(errors).length === 0
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const element = event.currentTarget
+
+    if (pending) return
+
+    if (validate()) await save()
+    else
+      setTimeout(
+        () =>
+          element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+        0,
+      )
+  }
+
+  function changeDate(value: string) {
+    form.setData("date", value)
+  }
+
+  function changeTitle(event: ChangeEvent<HTMLInputElement>) {
+    form.setData("title", event.currentTarget.value)
+  }
+
+  function changeProject(value: string | null) {
+    if (value !== null) form.setData("project", value)
+  }
+
+  function changeStart(event: ChangeEvent<HTMLInputElement>) {
+    form.setData("start", event.currentTarget.value)
+  }
+
+  function changeEnd(event: ChangeEvent<HTMLInputElement>) {
+    form.setData("end", event.currentTarget.value)
+  }
+
+  function changeMinutes(event: ChangeEvent<HTMLInputElement>) {
+    form.setData("minutes", Number(event.currentTarget.value))
+  }
+
+  function cancel() {
+    onClose(openingId)
+  }
+
+  const submitEvent = useEventCallback(submit)
+  const changeDateEvent = useEventCallback(changeDate)
+  const changeTitleEvent = useEventCallback(changeTitle)
+  const changeProjectEvent = useEventCallback(changeProject)
+  const changeStartEvent = useEventCallback(changeStart)
+  const changeEndEvent = useEventCallback(changeEnd)
+  const changeMinutesEvent = useEventCallback(changeMinutes)
+  const cancelEvent = useEventCallback(cancel)
+
+  const blurDate = useEventCallback(function blurDateField() {
+    validate("date")
   })
 
-  const [events] = useState(function createSessionEvents() {
-    async function submit(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault()
-      const element = event.currentTarget
-      await form.handleSubmit()
-      element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-    }
+  const blurTitle = useEventCallback(function blurTitleField() {
+    validate("title")
+  })
 
-    function changeDate(value: string) {
-      form.setFieldValue("date", value)
-    }
+  const blurEnd = useEventCallback(function blurEndField() {
+    validate("end")
+  })
 
-    function changeTitle(event: ChangeEvent<HTMLInputElement>) {
-      form.setFieldValue("title", event.currentTarget.value)
-    }
-
-    function changeProject(value: string | null) {
-      if (value !== null) form.setFieldValue("project", value)
-    }
-
-    function changeStart(event: ChangeEvent<HTMLInputElement>) {
-      form.setFieldValue("start", event.currentTarget.value)
-    }
-
-    function changeEnd(event: ChangeEvent<HTMLInputElement>) {
-      form.setFieldValue("end", event.currentTarget.value)
-    }
-
-    function changeMinutes(event: ChangeEvent<HTMLInputElement>) {
-      form.setFieldValue("minutes", Number(event.currentTarget.value))
-    }
-
-    function cancel() {
-      onClose(openingId)
-    }
-
-    return {
-      submit,
-      changeDate,
-      changeTitle,
-      changeProject,
-      changeStart,
-      changeEnd,
-      changeMinutes,
-      cancel,
-    }
+  const blurMinutes = useEventCallback(function blurMinutesField() {
+    validate("minutes")
   })
 
   return (
-    <DialogPopup render={<Form noValidate onSubmit={events.submit} />}>
+    <DialogPopup render={<Form noValidate onSubmit={submitEvent} />}>
       <DialogHeader>
         <DialogTitle>
           {session ? "Edit focus record" : "Add focus time"}
@@ -289,134 +314,115 @@ export function SessionEditor({
       </DialogHeader>
       <DialogPanel>
         <Stack>
-          <form.Field name="date">
-            {(field) => (
-              <Field invalid={field.state.meta.errors.length > 0}>
-                <FieldLabel htmlFor="session-date">Date</FieldLabel>
-                <DatePicker
-                  id="session-date"
-                  clearable
-                  value={field.state.value}
-                  onChange={events.changeDate}
-                  onBlur={field.handleBlur}
-                  invalid={field.state.meta.errors.length > 0}
-                  describedBy="session-date-error"
-                />
-                <FieldMessages
-                  id="session-date-error"
-                  errors={field.state.meta.errors}
-                />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="title">
-            {(field) => (
-              <Field invalid={field.state.meta.errors.length > 0}>
-                <FieldLabel htmlFor="session-title">Task name</FieldLabel>
-                <Input
-                  id="session-title"
-                  value={field.state.value}
-                  onChange={events.changeTitle}
-                  onBlur={field.handleBlur}
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  aria-describedby="session-title-error"
-                  maxLength={500}
-                />
-                <FieldMessages
-                  id="session-title-error"
-                  errors={field.state.meta.errors}
-                />
-              </Field>
-            )}
-          </form.Field>
-          <form.Field name="project">
-            {(field) => (
-              <Field>
-                <FieldLabel htmlFor="session-project">Project</FieldLabel>
-                <Select
-                  value={field.state.value}
-                  onValueChange={events.changeProject}
-                  items={projectItems}
-                >
-                  <SelectTrigger id="session-project" onBlur={field.handleBlur}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {projectItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </Field>
-            )}
-          </form.Field>
+          <Field invalid={Boolean(form.errors.date)}>
+            <FieldLabel htmlFor="session-date">Date</FieldLabel>
+            <DatePicker
+              id="session-date"
+              clearable
+              value={form.data.date}
+              onChange={changeDateEvent}
+              onBlur={blurDate}
+              invalid={Boolean(form.errors.date)}
+              describedBy="session-date-error"
+            />
+            <FieldError
+              id="session-date-error"
+              match={Boolean(form.errors.date)}
+            >
+              {form.errors.date}
+            </FieldError>
+          </Field>
+          <Field invalid={Boolean(form.errors.title)}>
+            <FieldLabel htmlFor="session-title">Task name</FieldLabel>
+            <Input
+              id="session-title"
+              value={form.data.title}
+              onChange={changeTitleEvent}
+              onBlur={blurTitle}
+              aria-invalid={Boolean(form.errors.title)}
+              aria-describedby="session-title-error"
+              maxLength={500}
+            />
+            <FieldError
+              id="session-title-error"
+              match={Boolean(form.errors.title)}
+            >
+              {form.errors.title}
+            </FieldError>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="session-project">Project</FieldLabel>
+            <Select
+              value={form.data.project}
+              onValueChange={changeProjectEvent}
+              items={projectItems}
+            >
+              <SelectTrigger id="session-project">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {projectItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Field>
           <HStack layout="row">
-            <form.Field name="start">
-              {(field) => (
-                <Field>
-                  <FieldLabel htmlFor="session-start">
-                    Start time (optional)
-                  </FieldLabel>
-                  <Input
-                    id="session-start"
-                    type="time"
-                    value={field.state.value}
-                    onChange={events.changeStart}
-                    onBlur={field.handleBlur}
-                  />
-                </Field>
-              )}
-            </form.Field>
-            <form.Field name="end">
-              {(field) => (
-                <Field invalid={field.state.meta.errors.length > 0}>
-                  <FieldLabel htmlFor="session-end">
-                    End time (optional)
-                  </FieldLabel>
-                  <Input
-                    id="session-end"
-                    type="time"
-                    value={field.state.value}
-                    onChange={events.changeEnd}
-                    onBlur={field.handleBlur}
-                    aria-invalid={field.state.meta.errors.length > 0}
-                    aria-describedby="session-end-error"
-                  />
-                  <FieldMessages
-                    id="session-end-error"
-                    errors={field.state.meta.errors}
-                  />
-                </Field>
-              )}
-            </form.Field>
+            <Field>
+              <FieldLabel htmlFor="session-start">
+                Start time (optional)
+              </FieldLabel>
+              <Input
+                id="session-start"
+                type="time"
+                value={form.data.start}
+                onChange={changeStartEvent}
+              />
+            </Field>
+            <Field invalid={Boolean(form.errors.end)}>
+              <FieldLabel htmlFor="session-end">End time (optional)</FieldLabel>
+              <Input
+                id="session-end"
+                type="time"
+                value={form.data.end}
+                onChange={changeEndEvent}
+                onBlur={blurEnd}
+                aria-invalid={Boolean(form.errors.end)}
+                aria-describedby="session-end-error"
+              />
+              <FieldError
+                id="session-end-error"
+                match={Boolean(form.errors.end)}
+              >
+                {form.errors.end}
+              </FieldError>
+            </Field>
           </HStack>
-          <form.Field name="minutes">
-            {(field) => (
-              <Field invalid={field.state.meta.errors.length > 0}>
-                <FieldLabel htmlFor="session-minutes">Focus minutes</FieldLabel>
-                <Input
-                  id="session-minutes"
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={field.state.value}
-                  onChange={events.changeMinutes}
-                  onBlur={field.handleBlur}
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  aria-describedby="session-minutes-help session-minutes-error"
-                />
-                <Text id="session-minutes-help" size="small" tone="muted">
-                  Start and end times override minutes when both are set.
-                </Text>
-                <FieldMessages
-                  id="session-minutes-error"
-                  errors={field.state.meta.errors}
-                />
-              </Field>
-            )}
-          </form.Field>
+          <Field invalid={Boolean(form.errors.minutes)}>
+            <FieldLabel htmlFor="session-minutes">Focus minutes</FieldLabel>
+            <Input
+              id="session-minutes"
+              type="number"
+              min={1}
+              max={1440}
+              value={form.data.minutes}
+              onChange={changeMinutesEvent}
+              onBlur={blurMinutes}
+              aria-invalid={Boolean(form.errors.minutes)}
+              aria-describedby="session-minutes-help session-minutes-error"
+            />
+            <Text id="session-minutes-help" size="small" tone="muted">
+              Start and end times override minutes when both are set.
+            </Text>
+            <FieldError
+              id="session-minutes-error"
+              match={Boolean(form.errors.minutes)}
+            >
+              {form.errors.minutes}
+            </FieldError>
+          </Field>
           {error && (
             <Text role="alert" tone="destructive">
               {error}
@@ -425,16 +431,12 @@ export function SessionEditor({
         </Stack>
       </DialogPanel>
       <DialogFooter>
-        <Button variant="outline" onClick={events.cancel}>
+        <Button variant="outline" onClick={cancelEvent}>
           Cancel
         </Button>
-        <form.Subscribe selector={isSubmitting}>
-          {(pending) => (
-            <Button type="submit" loading={pending}>
-              Save focus record
-            </Button>
-          )}
-        </form.Subscribe>
+        <Button type="submit" loading={pending}>
+          Save focus record
+        </Button>
       </DialogFooter>
     </DialogPopup>
   )

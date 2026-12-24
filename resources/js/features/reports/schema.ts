@@ -1,10 +1,17 @@
-import { z } from "zod"
+export const periods = ["day", "week", "month", "year"] as const
 
-export const periodSchema = z.enum(["day", "week", "month", "year"])
+export type Period = (typeof periods)[number]
 
-export const reportSearchSchema = z.object({
-  period: periodSchema.default("week"),
-  date: z.iso.date().optional(),
-  project: z.string().optional(),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
-})
+export function isPeriod(value: string): value is Period {
+  return periods.some((period) => period === value)
+}
+
+export function isReportDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+
+  const date = new Date(`${value}T00:00:00Z`)
+
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  )
+}
