@@ -1,6 +1,6 @@
 import type { ChangeEvent, FocusEvent, FormEvent, ReactNode } from "react"
 
-import { useForm } from "@inertiajs/react"
+import { useForm, type InertiaFormProps } from "@inertiajs/react"
 import { useRef, useState } from "react"
 
 import type { Settings } from "@/features/focus/schema"
@@ -176,25 +176,6 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
     setError(null)
   })
 
-  const changeNumber = useEventCallback(function changeNumber(
-    event: ChangeEvent<HTMLInputElement>,
-  ) {
-    const name = numbers.find(
-      (item) => item.name === event.currentTarget.id,
-    )?.name
-
-    if (name) form.setData(name, event.currentTarget.valueAsNumber)
-  })
-
-  const changeSelect = useEventCallback(function changeSelect({
-    name,
-    value,
-  }: SettingsSelectChange) {
-    const option = selectOptions[name].find((item) => item.value === value)
-
-    if (option) form.setData(name, option.value)
-  })
-
   const blurNumber = useEventCallback(function blurNumber(
     event: FocusEvent<HTMLInputElement>,
   ) {
@@ -203,26 +184,48 @@ export function useSettingsForm({ settings }: { settings: Settings }) {
     if (field) validateNumber(field)
   })
 
-  const changeSwitch = useEventCallback(function changeSwitch(
-    name: SwitchName,
-    checked: boolean,
-  ) {
-    form.setData(name, checked)
-  })
-
   return {
     form,
     formRef,
     submit,
-    changeNumber,
-    changeSelect,
     blurNumber,
-    changeSwitch,
     saving,
     error,
     baseline,
     reloadSettings,
   }
+}
+
+export function useSettingsChanges(
+  setData: InertiaFormProps<Settings>["setData"],
+) {
+  const changeNumber = useEventCallback(function changeNumber(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const name = numbers.find(
+      (item) => item.name === event.currentTarget.id,
+    )?.name
+
+    if (name) setData(name, event.currentTarget.valueAsNumber)
+  })
+
+  const changeSelect = useEventCallback(function changeSelect({
+    name,
+    value,
+  }: SettingsSelectChange) {
+    const option = selectOptions[name].find((item) => item.value === value)
+
+    if (option) setData(name, option.value)
+  })
+
+  const changeSwitch = useEventCallback(function changeSwitch(
+    name: SwitchName,
+    checked: boolean,
+  ) {
+    setData(name, checked)
+  })
+
+  return { changeNumber, changeSelect, changeSwitch }
 }
 
 export function SettingsForm({
@@ -236,15 +239,16 @@ export function SettingsForm({
     form,
     formRef,
     submit,
-    changeNumber,
-    changeSelect,
     blurNumber,
-    changeSwitch,
     saving,
     error,
     baseline,
     reloadSettings,
   } = useSettingsForm({ settings })
+
+  const { changeNumber, changeSelect, changeSwitch } = useSettingsChanges(
+    form.setData,
+  )
 
   const changedElsewhere = JSON.stringify(settings) !== JSON.stringify(baseline)
 
