@@ -4,7 +4,8 @@
     "title": "pomodoro",
     "description": "",
     "license": {
-      "name": ""
+      "name": "AGPL-3.0-or-later",
+      "identifier": "AGPL-3.0-or-later"
     },
     "version": "0.1.0"
   },
