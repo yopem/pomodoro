@@ -11,8 +11,8 @@ default-run = "pomodoro"
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "^0.4.0", features = ["database-postgres"] }
-laravel_core = { package = "laravel-rust-core", version = "^0.4.0" }
+laravel-rust = { version = "^0.5.0", features = ["database-postgres"] }
+laravel_core = { package = "laravel-rust-core", version = "^0.5.0" }
 mimalloc = "^0.1"
 nid = "^5.0.0"
 openidconnect = { version = "^4.0.1", features = [
