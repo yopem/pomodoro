@@ -40,10 +40,10 @@ fn accounts() -> Application {
         .with_envs([
             ("AUTH_MODE", "true"),
             ("APP_URL", "https://pomodoro.yopem.com"),
-            ("TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTID", "test-client"),
-            ("TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTSECRET", "test-secret"),
+            ("OIDC_CLIENTS_CLIENT_ID", "test-client"),
+            ("OIDC_CLIENTS_CLIENT_SECRET", "test-secret"),
             (
-                "TINYAUTH_OIDC_REDIRECTURI",
+                "OIDC_REDIRECT_URI",
                 "https://pomodoro.yopem.com/auth/callback",
             ),
         ])

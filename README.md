@@ -23,7 +23,7 @@ in reports.
 - **Frontend**: Inertia.js v3, React, and TypeScript
 - **UI**: Yopem UI and StyleX
 - **Database**: PostgreSQL
-- **Authentication**: Optional Yopem Accounts sign-in via TinyAuth OIDC
+- **Authentication**: Optional Yopem Accounts sign-in via OIDC
 - **Build tools**: Cargo, Vite Plus, and pnpm
 
 ## Prerequisites
@@ -98,9 +98,9 @@ before you run migrations.
 `AUTH_MODE=off` or unset enables guest use. Do not expose a private instance
 with authentication off on an untrusted network. To require sign-in, set
 `AUTH_MODE=true`, register the exact `/auth/callback` URL with Yopem Accounts,
-and set `TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTID`,
-`TINYAUTH_OIDC_CLIENTS_POMODORO_CLIENTSECRET`, and `TINYAUTH_OIDC_REDIRECTURI`.
-Use HTTPS outside local development. The app uses TinyAuth OIDC and stores
+and set `OIDC_CLIENTS_CLIENT_ID`,
+`OIDC_CLIENTS_CLIENT_SECRET`, and `OIDC_REDIRECT_URI`.
+Use HTTPS outside local development. The app uses OIDC and stores
 sessions in PostgreSQL. It does not import accounts from other issuers.
 
 ## Usage
