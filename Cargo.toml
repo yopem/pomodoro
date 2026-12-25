@@ -26,7 +26,7 @@ serde_json = "^1.0.157"
 sha2 = "^0.10.9"
 tokio = { version = "^1.54.1", features = ["time", "macros"] }
 tracing = "^0.1.44"
-utoipa = "^5.4.0"
+utoipa = "^6.0.0"
 
 [patch.crates-io]
 # Remove this override after a release includes the RSA security update.
