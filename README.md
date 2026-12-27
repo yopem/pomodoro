@@ -108,12 +108,6 @@ sessions in PostgreSQL. It does not import accounts from other issuers.
 Select **Add task**, enter a task, and choose it for your next session.
 Select **Start**. After the session, choose **Short break** or **Long break**.
 
-## Starter Template
-
-Shared Laravel Rust code comes from [yopem/starter](https://github.com/yopem/starter).
-Follow its consumer sync and browser smoke test instructions when you change
-shared code. Keep this app’s routes, data, and access rules local.
-
 ## Available Commands
 
 | Command | Purpose |
