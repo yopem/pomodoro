@@ -1,9 +1,17 @@
-import { useSyncExternalStore } from "react"
+import { useRef, useSyncExternalStore } from "react"
 import { registerSW } from "virtual:pwa-register"
 
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
-import { HStack } from "@/components/ui/hstack"
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Text } from "@/components/ui/text"
 import { isProduction } from "@/lib/env"
 
 interface UpdateSnapshot {
@@ -56,9 +64,21 @@ function getServerSnapshot() {
   return initial
 }
 
+function dismissUpdate() {
+  notify(initial)
+}
+
+function closeDialog(open: boolean) {
+  if (!open) dismissUpdate()
+}
+
 async function update() {
+  if (!snapshot.available || !updateWorker) return
+
+  dismissUpdate()
+
   try {
-    await updateWorker?.(true)
+    await updateWorker(true)
   } catch (error) {
     notify({
       available: true,
@@ -73,23 +93,34 @@ async function update() {
 export function PwaUpdates() {
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 
-  if (state.error) return <Box render={<output>{state.error}</output>} />
+  const laterButton = useRef<HTMLButtonElement>(null)
 
-  if (!state.available) return null
+  if (state.error && !state.available) {
+    return <Box render={<output>{state.error}</output>} />
+  }
 
   return (
-    <HStack wrap>
-      <Box
-        render={
-          <output>
-            An app update is ready. Save open forms and pause your timer before
+    <Dialog open={state.available} onOpenChange={closeDialog}>
+      <DialogPopup initialFocus={laterButton} showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Update available</DialogTitle>
+          <DialogDescription>
+            A new version is ready. Save your work and pause your timer before
             reloading.
-          </output>
-        }
-      />
-      <Button variant="outline" onClick={update}>
-        Update and reload
-      </Button>
-    </HStack>
+          </DialogDescription>
+          {state.error && (
+            <Text role="alert" tone="destructive">
+              {state.error}
+            </Text>
+          )}
+        </DialogHeader>
+        <DialogFooter>
+          <Button ref={laterButton} variant="outline" onClick={dismissUpdate}>
+            Not now
+          </Button>
+          <Button onClick={update}>Reload now</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   )
 }

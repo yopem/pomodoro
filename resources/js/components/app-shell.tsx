@@ -137,13 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Box render={<output>{snapshot.storageWarning}</output>} />
       )}
       {children}
-      <Box render={<footer hidden={compact} />}>
-        <Container variant="navigation">
-          <Stack>
-            <PwaUpdates />
-          </Stack>
-        </Container>
-      </Box>
+      <PwaUpdates />
     </Stack>
   )
 }
