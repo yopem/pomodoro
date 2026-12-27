@@ -1677,8 +1677,11 @@
       },
       "UserDto": {
         "type": "object",
-        "required": ["id", "name"],
+        "required": ["id", "name", "email"],
         "properties": {
+          "email": {
+            "type": ["string", "null"]
+          },
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{21}$"

@@ -35,6 +35,9 @@ pub struct UserDto {
     #[serde(deserialize_with = "required_option")]
     #[schema(required)]
     pub name: Option<String>,
+    #[serde(deserialize_with = "required_option")]
+    #[schema(required)]
+    pub email: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]

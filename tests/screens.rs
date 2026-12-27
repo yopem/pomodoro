@@ -75,6 +75,40 @@ async fn guests_can_use_pomodoro_with_accounts_enabled(app: Application) {
 }
 
 #[laravel::test(app = accounts)]
+async fn account_session_returns_profile(app: Application) {
+    let id = "account00000000000001";
+    app.get("/api/session")
+        .with_session(serde_json::json!({
+            "pomodoro_user": id,
+            "pomodoro_user_name": "Ayu Pratama",
+            "pomodoro_user_email": "ayu@example.com",
+        }))
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "no-store")
+        .assert_json_path("user.id", id)
+        .assert_json_path("user.name", "Ayu Pratama")
+        .assert_json_path("user.email", "ayu@example.com");
+
+    app.get("/api/session")
+        .with_session(serde_json::json!({ "pomodoro_user": id }))
+        .await
+        .assert_ok()
+        .assert_json_path("user.id", id)
+        .assert_json_path("user.name", serde_json::Value::Null)
+        .assert_json_path("user.email", serde_json::Value::Null);
+
+    app.get("/api/session")
+        .with_session(serde_json::json!({
+            "pomodoro_user_name": "Ayu Pratama",
+            "pomodoro_user_email": "ayu@example.com",
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("user", serde_json::Value::Null);
+}
+
+#[laravel::test(app = accounts)]
 async fn login_goes_directly_to_accounts(app: Application) {
     for path in ["/auth/login", "/auth/authorize"] {
         app.get(path)
@@ -85,6 +119,7 @@ async fn login_goes_directly_to_accounts(app: Application) {
                 "location",
                 "redirect_uri=https%3A%2F%2Fpomodoro.yopem.com%2Fauth%2Fcallback",
             )
+            .assert_header_contains("location", "scope=openid+profile+email")
             .assert_header_contains("location", "code_challenge_method=S256")
             .assert_header_contains("cache-control", "no-store");
     }

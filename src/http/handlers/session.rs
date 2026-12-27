@@ -3,7 +3,9 @@ use laravel::prelude::*;
 
 use crate::config::accounts::Accounts;
 use crate::http::oidc::{Callback, failure, private};
-use crate::services::accounts::{self, LOGIN_LIFETIME, PendingLogin, SESSION_USER};
+use crate::services::accounts::{
+    self, LOGIN_LIFETIME, PendingLogin, SESSION_USER, SESSION_USER_EMAIL, SESSION_USER_NAME,
+};
 
 const PENDING_LOGIN: &str = "yopem_login";
 
@@ -63,10 +65,12 @@ pub async fn callback(
         return Ok(failure(400));
     };
 
-    let subject = accounts::finish(credentials, login, code).await?;
-    let user_id = crate::models::users::provision(subject).await?;
+    let account = accounts::finish(credentials, login, code).await?;
+    let user_id = crate::models::users::provision(account.subject).await?;
     session.regenerate()?;
     session.put(SESSION_USER, user_id);
+    session.put(SESSION_USER_NAME, account.name);
+    session.put(SESSION_USER_EMAIL, account.email);
     Ok(private(Redirect::to("/").status(303).into_response()))
 }
 

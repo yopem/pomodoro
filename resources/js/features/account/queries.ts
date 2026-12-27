@@ -10,6 +10,7 @@ import { isString } from "@/lib/values"
 export interface AccountUser {
   id: string
   name: string | null
+  email: string | null
 }
 
 export interface AccountWorkspace {
@@ -37,7 +38,7 @@ function parseSession(value: ApiResult["data"]) {
   const user = value.user
 
   if (
-    !objectWithKeys(user, ["id", "name"]) ||
+    !objectWithKeys(user, ["id", "name", "email"]) ||
     !isString(user.id) ||
     !(
       user.name === null ||
@@ -45,11 +46,18 @@ function parseSession(value: ApiResult["data"]) {
         user.name.length <= 500 &&
         user.name.isWellFormed() &&
         !user.name.includes("\0"))
+    ) ||
+    !(
+      user.email === null ||
+      (isString(user.email) &&
+        user.email.length <= 254 &&
+        user.email.isWellFormed() &&
+        !user.email.includes("\0"))
     )
   )
     throw new Error("Invalid session")
 
-  return { user: { id: user.id, name: user.name } }
+  return { user: { id: user.id, name: user.name, email: user.email } }
 }
 
 function parseWorkspaceResponse(value: ApiResult["data"]): AccountWorkspace {

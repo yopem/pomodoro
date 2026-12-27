@@ -251,6 +251,7 @@ export interface components {
     }
     TimerPhase: "focus" | "short_break" | "long_break"
     UserDto: {
+      email: string | null
       id: string
       name: string | null
     }

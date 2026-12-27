@@ -10,7 +10,7 @@ use openidconnect::core::{
 };
 use openidconnect::{
     AsyncHttpClient, AuthUrl, AuthorizationCode, CsrfToken, HttpRequest, HttpResponse, IssuerUrl,
-    Nonce, PkceCodeChallenge, PkceCodeVerifier, TokenResponse, reqwest,
+    Nonce, PkceCodeChallenge, PkceCodeVerifier, Scope, TokenResponse, reqwest,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,14 @@ const TOKEN: &str = "https://accounts.yopem.com/api/oidc/token";
 const JWKS: &str = "https://accounts.yopem.com/.well-known/jwks.json";
 pub const LOGIN_LIFETIME: Duration = Duration::from_secs(300);
 pub const SESSION_USER: &str = "pomodoro_user";
+pub const SESSION_USER_NAME: &str = "pomodoro_user_name";
+pub const SESSION_USER_EMAIL: &str = "pomodoro_user_email";
+
+pub struct VerifiedAccount {
+    pub subject: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct PendingLogin {
@@ -54,6 +62,8 @@ pub fn start(credentials: Credentials) -> laravel::Result<(reqwest::Url, Pending
             CsrfToken::new_random,
             Nonce::new_random,
         )
+        .add_scope(Scope::new("profile".to_owned()))
+        .add_scope(Scope::new("email".to_owned()))
         .set_pkce_challenge(challenge)
         .url();
 
@@ -72,7 +82,7 @@ pub async fn finish(
     credentials: Credentials,
     login: PendingLogin,
     code: String,
-) -> laravel::Result<String> {
+) -> laravel::Result<VerifiedAccount> {
     let issuer = IssuerUrl::new(ISSUER.to_owned()).map_err(|_| laravel::abort(503))?;
     let http = http_client()?;
     let metadata = CoreProviderMetadata::discover_async(issuer, http)
@@ -115,7 +125,26 @@ pub async fn finish(
     {
         return Err(laravel::abort(403));
     }
-    Ok(subject.to_owned())
+    let name = claims
+        .name()
+        .and_then(|names| names.get(None))
+        .map(|name| name.as_str().trim())
+        .filter(|name| {
+            !name.is_empty() && !name.contains('\0') && name.encode_utf16().count() <= 500
+        })
+        .map(str::to_owned);
+    let email = claims
+        .email()
+        .map(|email| email.as_str().trim())
+        .filter(|email| {
+            !email.is_empty() && email.len() <= 254 && !email.chars().any(char::is_control)
+        })
+        .map(str::to_owned);
+    Ok(VerifiedAccount {
+        subject: subject.to_owned(),
+        name,
+        email,
+    })
 }
 
 fn timestamp() -> u64 {

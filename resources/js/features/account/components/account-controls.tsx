@@ -190,6 +190,11 @@ export function SignedInAccountControls({
                 <Text variant="label" size="small">
                   {accountName.length > 0 ? accountName : "Your account"}
                 </Text>
+                {state.user?.email && (
+                  <Text size="small" tone="muted">
+                    {state.user.email}
+                  </Text>
+                )}
                 <Text size="small" tone="muted">
                   {accountStatus(state)}
                 </Text>
@@ -425,6 +430,11 @@ export function AccountFeedback({
                 <Text variant="label">
                   {state.user.name?.trim() ? state.user.name : "Your account"}
                 </Text>
+                {state.user.email && (
+                  <Text size="small" tone="muted">
+                    {state.user.email}
+                  </Text>
+                )}
               </Stack>
             </HStack>
           </CardPanel>

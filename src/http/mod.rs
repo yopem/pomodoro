@@ -14,7 +14,7 @@ use crate::{
         DbError,
         workspaces::{self, MAX_WORKSPACE_REQUEST_BYTES, StoredWorkspace},
     },
-    services::accounts::SESSION_USER,
+    services::accounts::{SESSION_USER, SESSION_USER_EMAIL, SESSION_USER_NAME},
 };
 use laravel::{db, prelude::*};
 use serde::{Serialize, de::DeserializeOwned};
@@ -139,7 +139,17 @@ fn body<T: DeserializeOwned>(request: &Request) -> Result<T, RequestError> {
 #[utoipa::path(get, path = "/api/session", responses((status = 200, body = SessionResponse), (status = 503, body = ErrorResponse), (status = 400, body = ErrorResponse), (status = 429, body = ErrorResponse), (status = 504, body = ErrorResponse)))]
 pub async fn session(request: Request) -> Json<SessionResponse> {
     Json(SessionResponse {
-        user: current_user(&request).map(|id| UserDto { id, name: None }),
+        user: current_user(&request).map(|id| UserDto {
+            id,
+            name: request
+                .session()
+                .ok()
+                .and_then(|session| session.get(SESSION_USER_NAME)),
+            email: request
+                .session()
+                .ok()
+                .and_then(|session| session.get(SESSION_USER_EMAIL)),
+        }),
     })
 }
 
