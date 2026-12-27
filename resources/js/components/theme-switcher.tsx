@@ -42,10 +42,9 @@ export function ThemeSwitcher() {
       )
     } catch {
       // The workspace store reports the save error.
-      return
-    } finally {
-      setSaving(false)
     }
+
+    setSaving(false)
   })
 
   const selectSystem = useEventCallback(() => selectTheme("system"))
