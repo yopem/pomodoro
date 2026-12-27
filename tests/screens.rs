@@ -77,18 +77,46 @@ async fn guests_can_use_pomodoro_with_accounts_enabled(app: Application) {
 #[laravel::test(app = accounts)]
 async fn account_session_returns_profile(app: Application) {
     let id = "account00000000000001";
-    app.get("/api/session")
-        .with_session(serde_json::json!({
-            "pomodoro_user": id,
-            "pomodoro_user_name": "Ayu Pratama",
-            "pomodoro_user_email": "ayu@example.com",
-        }))
-        .await
+    let session = serde_json::json!({
+        "pomodoro_user": id,
+        "pomodoro_user_name": "Ayu Pratama",
+        "pomodoro_user_email": "ayu@example.com",
+    });
+    for path in [
+        "/",
+        "/focus",
+        "/projects",
+        "/templates",
+        "/settings",
+        "/reports?period=week",
+    ] {
+        app.get(path)
+            .with_session(session.clone())
+            .await
+            .assert_ok()
+            .assert_dont_see("Ayu Pratama")
+            .assert_dont_see("ayu@example.com")
+            .assert_dont_see(id);
+    }
+    let signed_in = app.get("/api/session").with_session(session).await;
+    signed_in
         .assert_ok()
         .assert_header("cache-control", "no-store")
         .assert_json_path("user.id", id)
         .assert_json_path("user.name", "Ayu Pratama")
         .assert_json_path("user.email", "ayu@example.com");
+
+    let logout = app
+        .post("/auth/logout")
+        .with_cookies_from(&signed_in)
+        .header("X-Pomodoro-User", id)
+        .await;
+    logout.assert_status(204);
+    app.get("/api/session")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok()
+        .assert_json_path("user", serde_json::Value::Null);
 
     app.get("/api/session")
         .with_session(serde_json::json!({ "pomodoro_user": id }))
