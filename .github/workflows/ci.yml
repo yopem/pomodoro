@@ -17,8 +17,5 @@ jobs:
     uses: ./.github/workflows/frontend.yml
   rust:
     uses: ./.github/workflows/rust.yml
-    with:
-      format-all: true
-      test-target: screens
   rust-audit:
     uses: ./.github/workflows/rust-audit.yml
