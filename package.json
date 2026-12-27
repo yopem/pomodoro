@@ -35,6 +35,7 @@
     "vite": "catalog:"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@babel/core": "^8.1.9",
     "@rolldown/plugin-babel": "^0.3.2",
     "@stylexjs/babel-plugin": "^0.19.2",
@@ -50,6 +51,7 @@
     "lefthook": "^2.3.3",
     "nodemon": "^3.1.14",
     "openapi-typescript": "^7.13.0",
+    "playwright": "^1.66.1",
     "react-doctor": "^0.9.23",
     "typescript": "^5.9.3",
     "typescript-native": "npm:typescript@^7.1.2",
