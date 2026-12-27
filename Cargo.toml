@@ -23,7 +23,7 @@ reqwest = { version = "^0.13", default-features = false, features = [
 ] }
 serde = { version = "^1.0.229", features = ["derive"] }
 serde_json = "^1.0.157"
-sha2 = "^0.10.9"
+sha2 = "^0.11.3"
 tokio = { version = "^1.54.1", features = ["time", "macros"] }
 tracing = "^0.1.44"
 utoipa = "^5.4.0"
