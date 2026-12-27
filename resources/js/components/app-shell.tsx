@@ -4,7 +4,6 @@ import { Link, usePage } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import { CheckIcon, MenuIcon } from "lucide-react"
 
-import { ThemeSwitcher } from "@/components/theme-switcher"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Container } from "@/components/ui/container"
@@ -84,10 +83,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               ))}
             </Box>
             <HStack layout="actions" wrap={false}>
-              <ThemeSwitcher key={snapshot.owner.generation} />
-              {props.authEnabled === true && (
-                <AccountControls controller={controller} state={state} />
-              )}
+              <AccountControls
+                authEnabled={props.authEnabled === true}
+                controller={controller}
+                state={state}
+              />
               <Box variant="appMobileNavigation">
                 <Menu>
                   <MenuTrigger

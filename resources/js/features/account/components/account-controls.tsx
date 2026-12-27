@@ -1,9 +1,10 @@
 import { Link } from "@inertiajs/react"
 import * as stylex from "@stylexjs/stylex"
 import {
-  ChevronDownIcon,
   CloudIcon,
+  LogInIcon,
   LogOutIcon,
+  RefreshCwIcon,
   SettingsIcon,
   UserRoundIcon,
 } from "lucide-react"
@@ -19,6 +20,7 @@ import type { Workspace } from "@/features/focus/schema"
 import type { WorkspaceOwner } from "@/features/focus/store"
 
 import { ConfirmAction } from "@/components/confirm-action"
+import { ThemeSwitcher } from "@/components/theme-switcher"
 import { Box } from "@/components/ui/box"
 import { Button } from "@/components/ui/button"
 import { Card, CardFooter, CardPanel } from "@/components/ui/card"
@@ -43,8 +45,8 @@ import {
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
+  menuSlotStyles,
 } from "@/components/ui/menu"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Stack } from "@/components/ui/stack"
 import { Text } from "@/components/ui/text"
 import { ImportPlanChangedError } from "@/features/account/sync-contract"
@@ -102,9 +104,11 @@ async function logout(_id: string, _data: null, bound: BoundAccount) {
 }
 
 export function AccountControls({
+  authEnabled,
   controller,
   state,
 }: {
+  authEnabled: boolean
   controller: AccountController
   state: AccountSnapshot
 }) {
@@ -117,28 +121,38 @@ export function AccountControls({
   const accountReady =
     state.user !== null && state.user.id === focus.owner.identity
 
-  if (state.status === "loading") {
-    return (
-      <Box>
-        <output {...stylex.props(styles.loadingStatus)}>
-          Checking account
-        </output>
-        <Skeleton aria-hidden="true" xstyle={styles.accountLoading} />
-      </Box>
-    )
-  }
+  if (!authEnabled || state.status === "loading" || !accountReady) {
+    const { className } = stylex.props(menuSlotStyles.icon)
 
-  if (state.status !== "guest" && !accountReady) {
     return (
-      <Button variant="outline" onClick={retryAccount}>
-        Retry account
-      </Button>
-    )
-  }
-
-  if (!accountReady) {
-    return (
-      <Button variant="outline" render={<a href="/auth/login">Log in</a>} />
+      <Menu key={focus.owner.generation}>
+        <MenuTrigger
+          aria-label="User menu"
+          render={<Button size="icon" variant="ghost" />}
+        >
+          <UserRoundIcon size={16} aria-hidden="true" />
+        </MenuTrigger>
+        <MenuPopup align="end" sideOffset={4} xstyle={styles.accountMenu}>
+          <ThemeSwitcher />
+          {authEnabled && <MenuSeparator />}
+          {authEnabled && state.status === "loading" && (
+            <MenuItem disabled>Checking account</MenuItem>
+          )}
+          {authEnabled && state.status === "guest" && (
+            <MenuLinkItem render={<a href="/auth/login" aria-label="Log in" />}>
+              <LogInIcon className={className} aria-hidden="true" /> Log in
+            </MenuLinkItem>
+          )}
+          {authEnabled &&
+            state.status !== "loading" &&
+            state.status !== "guest" && (
+              <MenuItem onClick={retryAccount}>
+                <RefreshCwIcon className={className} aria-hidden="true" /> Retry
+                account
+              </MenuItem>
+            )}
+        </MenuPopup>
+      </Menu>
     )
   }
 
@@ -177,13 +191,12 @@ export function SignedInAccountControls({
       <Menu>
         <MenuTrigger
           ref={accountTriggerRef}
-          render={<Button variant="ghost" />}
+          aria-label="User menu"
+          render={<Button size="icon" variant="ghost" />}
         >
-          <UserRoundIcon size={18} aria-hidden="true" />
-          Account
-          <ChevronDownIcon size={14} aria-hidden="true" />
+          <UserRoundIcon size={16} aria-hidden="true" />
         </MenuTrigger>
-        <MenuPopup align="end" sideOffset={8} xstyle={styles.accountMenu}>
+        <MenuPopup align="end" sideOffset={4} xstyle={styles.accountMenu}>
           <MenuGroup>
             <MenuGroupLabel>
               <Stack spacing="compact">
@@ -207,6 +220,7 @@ export function SignedInAccountControls({
             <MenuItem onClick={openAccount}>
               <UserRoundIcon size={16} aria-hidden="true" /> Account details
             </MenuItem>
+            <ThemeSwitcher />
             <MenuSeparator />
             <ConfirmAction
               title="Log out"
@@ -234,7 +248,7 @@ export function SignedInAccountControls({
         finalFocus={accountTriggerRef}
       >
         <DialogHeader>
-          <DialogTitle>Your workspace</DialogTitle>
+          <DialogTitle>Account details</DialogTitle>
           <DialogDescription>
             Manage your account and the work saved on this device.
           </DialogDescription>
@@ -723,20 +737,8 @@ export function ImportContent({
 }
 
 const styles = stylex.create({
-  accountLoading: {
-    blockSize: "2.5rem",
-    inlineSize: { default: "9rem", "@media (min-width: 640px)": "8.75rem" },
-  },
-  loadingStatus: {
-    position: "absolute",
-    inlineSize: 1,
-    blockSize: 1,
-    overflow: "hidden",
-    clipPath: "inset(50%)",
-    whiteSpace: "nowrap",
-  },
   accountMenu: {
-    inlineSize: "min(280px, calc(100vw - 32px))",
+    inlineSize: "min(13rem, calc(100vw - 2rem))",
   },
   accountAccess: { inlineSize: "100%" },
 })
