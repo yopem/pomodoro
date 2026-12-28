@@ -15,7 +15,9 @@ pub fn routes(route: &mut Router) {
         "/projects",
         "/templates",
     ] {
-        route.get(path, screens::show);
+        route
+            .get(path, screens::show)
+            .middleware(session::check_accounts);
     }
     for path in ["/auth/login", "/auth/authorize"] {
         route

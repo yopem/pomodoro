@@ -1,4 +1,5 @@
 use laravel::config::Section;
+use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
 use crate::config::accounts::Accounts;
@@ -8,6 +9,42 @@ use crate::services::accounts::{
 };
 
 const PENDING_LOGIN: &str = "yopem_login";
+const GUEST_RETURN: &str = "yopem_guest_return";
+const SIGNED_OUT: &str = "yopem_signed_out";
+
+#[middleware]
+pub async fn check_accounts(request: Request, next: Next) -> laravel::Result<Response> {
+    let config = laravel::config();
+    let settings = config.section::<Accounts>();
+    if !settings.enabled() {
+        return Ok(next.run(request).await);
+    }
+
+    let session = request.session()?;
+    if let Some(destination) = crate::http::oidc::document_destination(&request)
+        && session.get::<String>(SESSION_USER).is_none()
+        && !session.get::<bool>(SIGNED_OUT).unwrap_or(false)
+    {
+        let returning_as_guest =
+            session.get::<String>(GUEST_RETURN).as_deref() == Some(destination);
+        if returning_as_guest {
+            session.forget(GUEST_RETURN);
+        } else if !session
+            .get::<PendingLogin>(PENDING_LOGIN)
+            .is_some_and(|login| !login.expired())
+            && let Ok(credentials) = settings.credentials()
+        {
+            let (url, login) = accounts::start(credentials, Some(destination.to_owned()))?;
+            session.put(PENDING_LOGIN, login);
+            return Ok(private(Redirect::to(url).status(303).into_response()));
+        }
+    }
+
+    Ok(next
+        .run(request)
+        .await
+        .with_header("cache-control", "no-store"))
+}
 
 #[utoipa::path(get, path = "/auth/authorize", responses((status = 303),(status = 404),(status = 503)))]
 pub async fn create(
@@ -18,7 +55,7 @@ pub async fn create(
     let destination = if session.get::<String>(SESSION_USER).is_some() {
         "/".to_owned()
     } else {
-        let (url, login) = accounts::start(credentials)?;
+        let (url, login) = accounts::start(credentials, None)?;
         session.put(PENDING_LOGIN, login);
         url.into()
     };
@@ -58,20 +95,34 @@ pub async fn callback(
     if !claimed {
         return Ok(failure(400));
     }
-    if input.error.is_some() {
+    if let Some(error) = input.error.as_deref() {
+        if let Some(destination) = login.automatic_return
+            && crate::http::oidc::requires_interaction(error)
+        {
+            // Let the next document request render without repeating the check.
+            session.put(GUEST_RETURN, &destination);
+            return Ok(private(
+                Redirect::to(destination).status(303).into_response(),
+            ));
+        }
         return Ok(failure(403));
     }
     let Some(code) = input.authorization_code() else {
         return Ok(failure(400));
     };
 
+    let destination = login.automatic_return.clone().unwrap_or_else(|| "/".into());
     let account = accounts::finish(credentials, login, code).await?;
     let user_id = crate::models::users::provision(account.subject).await?;
     session.regenerate()?;
+    session.forget(SIGNED_OUT);
+    session.forget(GUEST_RETURN);
     session.put(SESSION_USER, user_id);
     session.put(SESSION_USER_NAME, account.name);
     session.put(SESSION_USER_EMAIL, account.email);
-    Ok(private(Redirect::to("/").status(303).into_response()))
+    Ok(private(
+        Redirect::to(destination).status(303).into_response(),
+    ))
 }
 
 #[utoipa::path(post, path = "/auth/logout", params(("X-Pomodoro-User" = String, Header)), security(("account_cookie" = [])), responses((status = 204),(status = 400),(status = 401),(status = 403),(status = 409)))]
@@ -80,6 +131,7 @@ pub async fn destroy(session: Session, request: Request) -> laravel::Result<Resp
         return Ok(error.response(&request));
     }
     session.invalidate()?;
+    session.put(SIGNED_OUT, true);
     laravel::inertia::clear_history()?;
     Ok(private(StatusCode::NO_CONTENT.into_response()))
 }
